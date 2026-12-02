@@ -1,4 +1,5 @@
 # glidepath
+Status: In progress
 
 C++ flight software for a Cessna 172 in the JSBSim flight dynamics model. It takes off from and lands on runway 31 at Palo Alto (KPAO), including landings in 5 and 10 kt crosswinds. The autopilot uses the navigation estimate from simulated sensors. FlightGear and Lichtblick display the flight.
 
