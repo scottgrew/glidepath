@@ -6,35 +6,27 @@
 #include "fsw/autopilot.hpp"
 #include "fsw/types.hpp"
 
+#include "tests/support.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
-#include <numbers>
 #include <set>
 #include <string_view>
 #include <vector>
 
+namespace glidepath::app {
+
 namespace {
 
-using glidepath::app::CycleRecord;
-using glidepath::app::FindScenario;
-using glidepath::app::Fly;
-using glidepath::app::Scenario;
-using glidepath::app::Scenarios;
-
-constexpr double kFoot = 0.3048;
-constexpr double kKnot = 1852.0 / 3600.0;
-constexpr double kDegree = std::numbers::pi / 180.0;
 constexpr double kControlRateHz = 40.0;
-
-const std::filesystem::path kRoot{GLIDEPATH_JSBSIM_ROOT};
 
 std::vector<CycleRecord> Run(const Scenario& scenario) {
   std::vector<CycleRecord> records;
-  Fly(scenario, kRoot,
+  Fly(scenario, test::kJsbsimRoot,
       [&](const CycleRecord& record) { records.push_back(record); });
   return records;
 }
@@ -96,13 +88,15 @@ TEST_CASE("every scenario flies to the end on its final targets") {
     const CycleRecord& last = records.back();
     const glidepath::fsw::Targets expected = ExpectedFinalTargets(scenario);
     CHECK(std::abs(last.truth.time_s - scenario.duration_s) < 1e-6);
-    CHECK(std::abs(last.truth.altitude_m - expected.altitude_m) < 15.0 * kFoot);
+    CHECK(std::abs(last.truth.altitude_m - expected.altitude_m) <
+          15.0 * test::kFoot);
     CHECK(std::abs(std::remainder(last.truth.heading_rad - expected.heading_rad,
-                                  2.0 * std::numbers::pi)) < 2.0 * kDegree);
+                                  2.0 * std::numbers::pi)) <
+          2.0 * test::kDegree);
     CHECK(std::abs(last.truth.calibrated_airspeed_m_s -
-                   expected.calibrated_airspeed_m_s) < 2.0 * kKnot);
-    CHECK(max_bank < 30.0 * kDegree);    // tour measured 26.7 deg
-    CHECK(min_airspeed > 70.0 * kKnot);  // tour measured 77.8 kt
+                   expected.calibrated_airspeed_m_s) < 2.0 * test::kKnot);
+    CHECK(max_bank < 30.0 * test::kDegree);    // tour measured 26.7 deg
+    CHECK(min_airspeed > 70.0 * test::kKnot);  // tour measured 77.8 kt
   }
 }
 
@@ -150,3 +144,4 @@ TEST_CASE("changes that share a time all apply in the same cycle") {
   CHECK(records[41].targets.altitude_m == 1300.0);
   CHECK(records[41].targets.heading_rad == 2.0);
 }
+}  // namespace glidepath::app

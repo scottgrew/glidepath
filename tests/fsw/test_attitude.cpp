@@ -3,6 +3,7 @@
 #include "fsw/measurements.hpp"
 #include "fsw/sensor_specs.hpp"
 #include "fsw/units.hpp"
+#include "tests/support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,18 +13,9 @@
 #include <numbers>
 #include <optional>
 
-namespace {
+namespace glidepath::fsw {
 
-using glidepath::fsw::AttitudeFilter;
-using glidepath::fsw::ImuSample;
-using glidepath::fsw::InitAttitude;
-using glidepath::fsw::kDefaultAttitudeGains;
-using glidepath::fsw::kDegree;
-using glidepath::fsw::kGravity;
-using glidepath::fsw::kMagneticFieldNedNt;
-using glidepath::fsw::MagSample;
-using glidepath::fsw::UpdateAttitude;
-using glidepath::fsw::Vec3;
+namespace {
 
 constexpr double kDt = 1.0 / 40.0;
 
@@ -97,8 +89,9 @@ TEST_CASE("attitude: init recovers a level, north-facing attitude") {
 }
 
 TEST_CASE("attitude: init recovers roll, pitch and heading with declination") {
-  const Euler truth{
-      .roll = 10.0 * kDegree, .pitch = 5.0 * kDegree, .yaw = 250.0 * kDegree};
+  const Euler truth{.roll = 10.0 * test::kDegree,
+                    .pitch = 5.0 * test::kDegree,
+                    .yaw = 250.0 * test::kDegree};
   const std::optional<AttitudeFilter> filter =
       InitAttitude(Imu(truth, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()),
                    Mag(truth), kMagneticFieldNedNt);
@@ -138,27 +131,28 @@ TEST_CASE("attitude: init rejects unusable samples and bad specific force") {
 
 TEST_CASE(
     "attitude: stationary with a gyro bias holds attitude and learns it") {
-  const Euler truth{.roll = 0.0, .pitch = 0.0, .yaw = 40.0 * kDegree};
+  const Euler truth{.roll = 0.0, .pitch = 0.0, .yaw = 40.0 * test::kDegree};
   // Five times the simulated gyro bias sigma (0.01 deg/s) per axis.
-  const Eigen::Vector3d bias(0.05 * kDegree, -0.04 * kDegree, 0.03 * kDegree);
+  const Eigen::Vector3d bias(0.05 * test::kDegree, -0.04 * test::kDegree,
+                             0.03 * test::kDegree);
   AttitudeFilter filter = FilterAt(truth);
   for (int step = 0; step < static_cast<int>(300.0 / kDt); ++step) {
     UpdateAttitude(kDefaultAttitudeGains,
                    Imu(truth, Eigen::Vector3d::Zero(), bias), Mag(truth),
                    kMagneticFieldNedNt, Eigen::Vector3d::Zero(), kDt, filter);
     const Euler e = EulerOf(filter.attitude);
-    REQUIRE(std::abs(e.roll - truth.roll) < 0.5 * kDegree);
-    REQUIRE(std::abs(e.pitch - truth.pitch) < 0.5 * kDegree);
-    REQUIRE(std::abs(Wrap(e.yaw - truth.yaw)) < 1.5 * kDegree);
+    REQUIRE(std::abs(e.roll - truth.roll) < 0.5 * test::kDegree);
+    REQUIRE(std::abs(e.pitch - truth.pitch) < 0.5 * test::kDegree);
+    REQUIRE(std::abs(Wrap(e.yaw - truth.yaw)) < 1.5 * test::kDegree);
   }
   CHECK((filter.gyro_bias_rad_s - bias).cwiseAbs().maxCoeff() <
-        0.005 * kDegree);
+        0.005 * test::kDegree);
 }
 
 TEST_CASE(
     "attitude: a 30 degree coordinated turn keeps roll within 2 degrees") {
   constexpr double kSpeed = 40.0;
-  const double roll = 30.0 * kDegree;
+  const double roll = 30.0 * test::kDegree;
   const double turn_rate = kGravity * std::tan(roll) / kSpeed;
   const Eigen::Vector3d gyro(0.0, turn_rate * std::sin(roll),
                              turn_rate * std::cos(roll));
@@ -171,16 +165,16 @@ TEST_CASE(
     UpdateAttitude(kDefaultAttitudeGains, Imu(truth, accel, gyro), Mag(truth),
                    kMagneticFieldNedNt, accel, kDt, filter);
     const Euler e = EulerOf(filter.attitude);
-    REQUIRE(std::abs(e.roll - truth.roll) < 2.0 * kDegree);
-    REQUIRE(std::abs(e.pitch - truth.pitch) < 2.0 * kDegree);
-    REQUIRE(std::abs(Wrap(e.yaw - truth.yaw)) < 3.0 * kDegree);
+    REQUIRE(std::abs(e.roll - truth.roll) < 2.0 * test::kDegree);
+    REQUIRE(std::abs(e.pitch - truth.pitch) < 2.0 * test::kDegree);
+    REQUIRE(std::abs(Wrap(e.yaw - truth.yaw)) < 3.0 * test::kDegree);
   }
 }
 
 TEST_CASE("attitude: an unusable magnetometer skips only the heading pull") {
   const Euler truth{.roll = 0.0, .pitch = 0.0, .yaw = 0.0};
   AttitudeFilter filter =
-      FilterAt({.roll = 0.0, .pitch = 0.0, .yaw = 20.0 * kDegree});
+      FilterAt({.roll = 0.0, .pitch = 0.0, .yaw = 20.0 * test::kDegree});
   MagSample no_mag = Mag(truth);
   no_mag.valid = false;
   const ImuSample imu =
@@ -189,13 +183,13 @@ TEST_CASE("attitude: an unusable magnetometer skips only the heading pull") {
     UpdateAttitude(kDefaultAttitudeGains, imu, no_mag, kMagneticFieldNedNt,
                    Eigen::Vector3d::Zero(), kDt, filter);
   }
-  CHECK(std::abs(Wrap(EulerOf(filter.attitude).yaw) - 20.0 * kDegree) <
-        0.5 * kDegree);
+  CHECK(std::abs(Wrap(EulerOf(filter.attitude).yaw) - 20.0 * test::kDegree) <
+        0.5 * test::kDegree);
   for (int step = 0; step < static_cast<int>(120.0 / kDt); ++step) {
     UpdateAttitude(kDefaultAttitudeGains, imu, Mag(truth), kMagneticFieldNedNt,
                    Eigen::Vector3d::Zero(), kDt, filter);
   }
-  CHECK(std::abs(Wrap(EulerOf(filter.attitude).yaw)) < 1.0 * kDegree);
+  CHECK(std::abs(Wrap(EulerOf(filter.attitude).yaw)) < 1.0 * test::kDegree);
 }
 
 TEST_CASE("attitude: specific force outside 0.8 g to 1.2 g is not used") {
@@ -205,13 +199,13 @@ TEST_CASE("attitude: specific force outside 0.8 g to 1.2 g is not used") {
   const ImuSample pull{
       .valid = true,
       .gyro_rad_s = {0.0, 0.0, 0.0},
-      .accel_m_s2 = {0.0, 1.5 * kGravity * std::sin(20.0 * kDegree),
-                     -1.5 * kGravity * std::cos(20.0 * kDegree)}};
+      .accel_m_s2 = {0.0, 1.5 * kGravity * std::sin(20.0 * test::kDegree),
+                     -1.5 * kGravity * std::cos(20.0 * test::kDegree)}};
   for (int step = 0; step < static_cast<int>(10.0 / kDt); ++step) {
     UpdateAttitude(kDefaultAttitudeGains, pull, Mag(truth), kMagneticFieldNedNt,
                    Eigen::Vector3d::Zero(), kDt, filter);
   }
-  CHECK(std::abs(EulerOf(filter.attitude).roll) < 0.1 * kDegree);
+  CHECK(std::abs(EulerOf(filter.attitude).roll) < 0.1 * test::kDegree);
 }
 
 TEST_CASE("attitude: an unusable IMU sample leaves the filter unchanged") {
@@ -225,3 +219,4 @@ TEST_CASE("attitude: an unusable IMU sample leaves the filter unchanged") {
   CHECK(filter.attitude.coeffs() == before.attitude.coeffs());
   CHECK(filter.gyro_bias_rad_s == before.gyro_bias_rad_s);
 }
+}  // namespace glidepath::fsw

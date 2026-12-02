@@ -12,23 +12,9 @@
 #include <cmath>
 #include <cstddef>
 
-namespace {
+namespace glidepath::fsw {
 
-using glidepath::fsw::Estimate;
-using glidepath::fsw::EstimatorConfig;
-using glidepath::fsw::EstimatorMemory;
-using glidepath::fsw::IsaAltitudeM;
-using glidepath::fsw::IsaDensityKgM3;
-using glidepath::fsw::IsaPressurePa;
-using glidepath::fsw::kControlRateHz;
-using glidepath::fsw::kDefaultSpecs;
-using glidepath::fsw::kMaxPredictGapS;
-using glidepath::fsw::kNavStateDim;
-using glidepath::fsw::kPaloAlto31;
-using glidepath::fsw::kStateFields;
-using glidepath::fsw::SensorFrame;
-using glidepath::fsw::StartEstimator;
-using glidepath::fsw::UpdateEstimator;
+namespace {
 
 EstimatorConfig TestConfig() {
   return {.specs = kDefaultSpecs,
@@ -233,3 +219,4 @@ TEST_CASE("estimator: radar heights outside 0.5 to 50 m are not used") {
         Catch::Approx(25.0).margin(0.5));
   CHECK(in_band.state.height_above_ground_m == Catch::Approx(20.0).margin(0.1));
 }
+}  // namespace glidepath::fsw

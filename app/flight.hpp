@@ -109,14 +109,6 @@ std::optional<fsw::FlightPlan> PaloAltoApproach() noexcept;
 std::optional<fsw::FlightPlan> PaloAltoAutolandPlan() noexcept;
 std::optional<fsw::FlightPlan> PaloAltoTakeoffPlan() noexcept;
 
-inline constexpr sim::InitialCondition kAutolandStart{
-    .latitude_rad = 0.0,
-    .longitude_rad = 0.0,
-    .altitude_m = 1300.0 * fsw::kFoot,
-    .calibrated_airspeed_m_s = 80.0 * fsw::kKnot,
-    .heading_rad = 0.0,
-    .terrain_elevation_m = 6.7 * fsw::kFoot};
-
 const std::array<Scenario, 12>& Scenarios() noexcept;
 
 // The scenario named `name`, or nullptr.

@@ -3,44 +3,30 @@
 #include "fsw/runway.hpp"
 #include "fsw/types.hpp"
 
+#include "tests/fsw/runway_fixture.hpp"
+#include "tests/support.hpp"
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
-#include <numbers>
+
+namespace glidepath::fsw {
 
 namespace {
 
-using glidepath::fsw::CenterlineSteer;
-using glidepath::fsw::GeoPoint;
-using glidepath::fsw::kDefaultCenterline;
-using glidepath::fsw::LocalPoint;
-using glidepath::fsw::Runway;
-using glidepath::fsw::RunwayFrame;
-using glidepath::fsw::RunwayFrameOf;
-using glidepath::fsw::ToGeo;
-using glidepath::fsw::ToLocal;
-using glidepath::fsw::VehicleState;
-
-constexpr double kDegree = std::numbers::pi / 180.0;
-
 // North-pointing runway through (37, -122).
 Runway NorthRunway() {
-  return {.threshold = {.latitude_rad = 37.0 * kDegree,
-                        .longitude_rad = -122.0 * kDegree},
-          .far_end = {.latitude_rad = 38.0 * kDegree,
-                      .longitude_rad = -122.0 * kDegree},
+  return {.threshold = {.latitude_rad = 37.0 * test::kDegree,
+                        .longitude_rad = -122.0 * test::kDegree},
+          .far_end = {.latitude_rad = 38.0 * test::kDegree,
+                      .longitude_rad = -122.0 * test::kDegree},
           .elevation_m = 0.0};
 }
 
 VehicleState AtLocal(const Runway& runway, double along_m, double cross_m,
                      double heading_rad, double yaw_rate) {
-  const LocalPoint u = ToLocal(runway.far_end, runway.threshold);
-  const double len = std::hypot(u.north_m, u.east_m);
-  const LocalPoint un{.north_m = u.north_m / len, .east_m = u.east_m / len};
-  const LocalPoint local{.north_m = along_m * un.north_m - cross_m * un.east_m,
-                         .east_m = along_m * un.east_m + cross_m * un.north_m};
-  const GeoPoint geo = ToGeo(local, runway.threshold);
+  const GeoPoint geo = RunwayPointAt(runway, along_m, cross_m);
   return VehicleState{
       .time_s = 0.0,
       .latitude_rad = geo.latitude_rad,
@@ -111,3 +97,5 @@ TEST_CASE("heading error to the right: steer is positive") {
   CHECK(steer == Catch::Approx(expected).margin(1e-9));
   CHECK(steer > 0.0);
 }
+
+}  // namespace glidepath::fsw

@@ -111,7 +111,8 @@ add_executable(glidepath app/main.cpp)
 target_link_libraries(glidepath PRIVATE glidepath_app foxglove_cpp
                                       glidepath_warnings)
 
-add_executable(glidepath_fsw_tests tests/fsw/test_attitude.cpp
+add_executable(glidepath_fsw_tests tests/fsw/allocation_counter.cpp
+                                   tests/fsw/test_attitude.cpp
                                    tests/fsw/test_autopilot.cpp
                                    tests/fsw/test_estimator.cpp
                                    tests/fsw/test_ground.cpp

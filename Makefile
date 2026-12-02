@@ -30,7 +30,7 @@ build: $(BUILD)/CMakeCache.txt
 	cmake --build $(BUILD) -j8
 
 test: build
-	ctest --test-dir $(BUILD)
+	ctest --test-dir $(BUILD) -j$$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 
 check: build
 	clang-format --dry-run --Werror $(CPP_FILES)

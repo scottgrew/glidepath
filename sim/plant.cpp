@@ -39,7 +39,7 @@ struct StateSpec {
   double scale = 1.0;
 };
 
-constexpr std::array<CommandSpec, 6> kCommandSpecs{{
+constexpr std::array<CommandSpec, 7> kCommandSpecs{{
     {.property = "fcs/elevator-cmd-norm",
      .member = &ActuatorCommands::elevator,
      .name = "elevator",
@@ -61,6 +61,10 @@ constexpr std::array<CommandSpec, 6> kCommandSpecs{{
      .name = "flaps",
      .low = 0.0},
     {.property = "fcs/left-brake-cmd-norm",
+     .member = &ActuatorCommands::brakes,
+     .name = "brakes",
+     .low = 0.0},
+    {.property = "fcs/right-brake-cmd-norm",
      .member = &ActuatorCommands::brakes,
      .name = "brakes",
      .low = 0.0},
@@ -204,6 +208,7 @@ Plant::Plant(const std::filesystem::path& jsbsim_root,
 
   steer_node_ = RequireNode(*fdm_, "fcs/steer-cmd-norm");
   main_wow_node_ = RequireNode(*fdm_, "gear/unit[1]/WOW");
+  main_two_wow_node_ = fdm_->GetPropertyManager()->GetNode("gear/unit[2]/WOW");
   nose_wow_node_ = RequireNode(*fdm_, "gear/unit[0]/WOW");
   specific_force_nodes_[0] =
       RequireNode(*fdm_, "accelerations/a-pilot-x-ft_sec2");
@@ -238,8 +243,6 @@ void Plant::step(const fsw::ActuatorCommands& controls) {
     command.node->setDoubleValue(std::clamp(value, command.low, 1.0));
   }
   steer_node_->setDoubleValue(std::clamp(-controls.rudder, -1.0, 1.0));
-  fdm_->SetPropertyValue("fcs/right-brake-cmd-norm",
-                         std::clamp(controls.brakes, 0.0, 1.0));
 
   if (!fdm_->Run()) {
     throw std::runtime_error(
@@ -253,10 +256,8 @@ fsw::VehicleState Plant::truth() const {
     state.*field.member = field.node->getDoubleValue() * field.scale;
   }
   const bool main_one = main_wow_node_->getDoubleValue() > 0.5;
-  SGPropertyNode* const main_two =
-      fdm_->GetPropertyManager()->GetNode("gear/unit[2]/WOW");
-  const bool main_two_wow =
-      main_two != nullptr && main_two->getDoubleValue() > 0.5;
+  const bool main_two_wow = main_two_wow_node_ != nullptr &&
+                            main_two_wow_node_->getDoubleValue() > 0.5;
   state.main_gear_on_ground = main_one || main_two_wow;
   state.nose_gear_on_ground = nose_wow_node_->getDoubleValue() > 0.5;
   return state;

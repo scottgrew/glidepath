@@ -74,10 +74,11 @@ class Plant {
   };
 
   std::unique_ptr<JSBSim::FGFDMExec> fdm_;
-  std::array<BoundCommand, 6> commands_{};
+  std::array<BoundCommand, 7> commands_{};
   std::array<BoundTruth, 15> truth_{};
   SGPropertyNode* steer_node_ = nullptr;
   SGPropertyNode* main_wow_node_ = nullptr;
+  SGPropertyNode* main_two_wow_node_ = nullptr;  // Null if the model lacks it.
   SGPropertyNode* nose_wow_node_ = nullptr;
   std::array<SGPropertyNode*, 3> specific_force_nodes_{};
 };

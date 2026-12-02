@@ -6,35 +6,23 @@
 #include "fsw/guidance.hpp"
 #include "fsw/types.hpp"
 
+#include "tests/support.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
-#include <numbers>
+
+namespace glidepath::fsw {
 
 namespace {
 
-using glidepath::fsw::FlightPlan;
-using glidepath::fsw::GeoPoint;
-using glidepath::fsw::GuidanceMemory;
-using glidepath::fsw::kDefaultGuidance;
-using glidepath::fsw::LateralMode;
-using glidepath::fsw::LocalPoint;
-using glidepath::fsw::StartPlan;
-using glidepath::fsw::Targets;
-using glidepath::fsw::ToLocal;
-using glidepath::fsw::UpdateGuidance;
-using glidepath::fsw::VehicleState;
-using glidepath::fsw::Waypoint;
-
-constexpr double kDegree = std::numbers::pi / 180.0;
-
 // FAA runway ends for KPAO 13/31 (AirNav, effective 29 October 2026).
 constexpr GeoPoint kThreshold31{
-    .latitude_rad = (37.0 + 27.509528 / 60) * kDegree,
-    .longitude_rad = -(122.0 + 6.746287 / 60) * kDegree};
+    .latitude_rad = (37.0 + 27.509528 / 60) * test::kDegree,
+    .longitude_rad = -(122.0 + 6.746287 / 60) * test::kDegree};
 constexpr GeoPoint kThreshold13{
-    .latitude_rad = (37.0 + 27.825037 / 60) * kDegree,
-    .longitude_rad = -(122.0 + 7.059308 / 60) * kDegree};
+    .latitude_rad = (37.0 + 27.825037 / 60) * test::kDegree,
+    .longitude_rad = -(122.0 + 7.059308 / 60) * test::kDegree};
 
 // A state at local point `p` (from kThreshold31) flying `course` at 40 m/s.
 // The inverse map uses rounded Earth radii, independent of the fsw code;
@@ -106,7 +94,7 @@ TEST_CASE("on the path and along it, guidance commands wings level") {
       UpdateGuidance(kDefaultGuidance, plan,
                      At({.north_m = 1000.0, .east_m = 0.0}, 0.0), memory);
   CHECK(t.lateral_mode == LateralMode::kBank);
-  CHECK(std::abs(t.bank_rad) < 0.05 * kDegree);
+  CHECK(std::abs(t.bank_rad) < 0.05 * test::kDegree);
   CHECK(t.altitude_m == 300.0);
   CHECK(t.calibrated_airspeed_m_s == 40.0);
 }
@@ -119,21 +107,21 @@ TEST_CASE("off the path, guidance banks back toward it") {
     const Targets t =
         UpdateGuidance(kDefaultGuidance, plan,
                        At({.north_m = 1000.0, .east_m = -100.0}, 0.0), memory);
-    CHECK(t.bank_rad > 1.0 * kDegree);
+    CHECK(t.bank_rad > 1.0 * test::kDegree);
   }
   SECTION("right (east) of a northbound path banks left") {
     GuidanceMemory memory = StartPlan(plan, start);
     const Targets t =
         UpdateGuidance(kDefaultGuidance, plan,
                        At({.north_m = 1000.0, .east_m = 100.0}, 0.0), memory);
-    CHECK(t.bank_rad < -1.0 * kDegree);
+    CHECK(t.bank_rad < -1.0 * test::kDegree);
   }
   SECTION("on the path but heading away to the east banks left") {
     GuidanceMemory memory = StartPlan(plan, start);
     const Targets t = UpdateGuidance(
         kDefaultGuidance, plan,
-        At({.north_m = 1000.0, .east_m = 0.0}, 30.0 * kDegree), memory);
-    CHECK(t.bank_rad < -1.0 * kDegree);
+        At({.north_m = 1000.0, .east_m = 0.0}, 30.0 * test::kDegree), memory);
+    CHECK(t.bank_rad < -1.0 * test::kDegree);
   }
 }
 
@@ -171,6 +159,7 @@ TEST_CASE(
   const Targets t =
       UpdateGuidance(kDefaultGuidance, plan,
                      At({.north_m = 12000.0, .east_m = -100.0}, 0.0), memory);
-  CHECK(t.bank_rad > 1.0 * kDegree);
+  CHECK(t.bank_rad > 1.0 * test::kDegree);
   CHECK(t.altitude_m == 400.0);
 }
+}  // namespace glidepath::fsw

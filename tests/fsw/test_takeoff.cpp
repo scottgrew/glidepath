@@ -7,64 +7,22 @@
 #include "fsw/takeoff.hpp"
 #include "fsw/types.hpp"
 
+#include "tests/allocation_counter.hpp"
+#include "tests/fsw/runway_fixture.hpp"
+#include "tests/support.hpp"
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <atomic>
 #include <cmath>
-#include <numbers>
 
-extern std::atomic<std::size_t> g_test_allocations;
-
-namespace {
-
-std::size_t AllocationCount() {
-  return g_test_allocations.load(std::memory_order_relaxed);
-}
-
-}  // namespace
+namespace glidepath::fsw {
 
 namespace {
-
-using glidepath::fsw::FlightPlan;
-using glidepath::fsw::kDefaultTakeoff;
-using glidepath::fsw::LandingOutput;
-using glidepath::fsw::LateralMode;
-using glidepath::fsw::LocalPoint;
-using glidepath::fsw::Runway;
-using glidepath::fsw::StartTakeoff;
-using glidepath::fsw::TakeoffConfig;
-using glidepath::fsw::TakeoffGains;
-using glidepath::fsw::TakeoffMemory;
-using glidepath::fsw::TakeoffPhase;
-using glidepath::fsw::ThrottleMode;
-using glidepath::fsw::ToLocal;
-using glidepath::fsw::UpdateTakeoff;
-using glidepath::fsw::VehicleState;
-using glidepath::fsw::VerticalMode;
-
-constexpr double kDegree = std::numbers::pi / 180.0;
-constexpr double kFoot = 0.3048;
-constexpr double kKnot = 1852.0 / 3600.0;
 
 const TakeoffGains& kGains = kDefaultTakeoff;
 
-Runway kTestRunway() {
-  return {.threshold = {.latitude_rad = 37.0 * kDegree,
-                        .longitude_rad = -122.0 * kDegree},
-          .far_end = {.latitude_rad = 37.01 * kDegree,
-                      .longitude_rad = -122.01 * kDegree},
-          .elevation_m = 2.0 * kFoot};
-}
-
-double RunwayHeading(const Runway& runway) {
-  const LocalPoint u = ToLocal(runway.far_end, runway.threshold);
-  return std::atan2(u.east_m, u.north_m);
-}
-
 FlightPlan StraightPlan(const Runway& runway) {
-  const LocalPoint along = ToLocal(runway.far_end, runway.threshold);
-  const double len = std::hypot(along.north_m, along.east_m);
   FlightPlan plan{};
   plan.origin = runway.threshold;
   plan.waypoints[0] = {
@@ -73,7 +31,6 @@ FlightPlan StraightPlan(const Runway& runway) {
       .calibrated_airspeed_m_s = kGains.climb_airspeed_m_s,
   };
   plan.count = 1;
-  (void)len;
   return plan;
 }
 
@@ -107,21 +64,21 @@ TakeoffConfig MakeConfig(const Runway& runway, const FlightPlan& plan) {
 }  // namespace
 
 TEST_CASE("UpdateTakeoff allocates nothing") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const TakeoffConfig config = MakeConfig(runway, plan);
   const VehicleState state =
-      StateOnRunway(runway, 20.0 * kKnot, 1.5, true, 0.0);
+      StateOnRunway(runway, 20.0 * test::kKnot, 1.5, true, 0.0);
   TakeoffMemory memory = StartTakeoff(config, state);
-  const std::size_t before = AllocationCount();
+  const std::size_t before = test::AllocationCount();
   for (int i = 0; i < 100; ++i) {
     (void)UpdateTakeoff(config, state, memory);
   }
-  CHECK(AllocationCount() == before);
+  CHECK(test::AllocationCount() == before);
 }
 
 TEST_CASE("kRoll stays on the ground below rotation speed") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const TakeoffConfig config = MakeConfig(runway, plan);
   const VehicleState state =
@@ -136,7 +93,7 @@ TEST_CASE("kRoll stays on the ground below rotation speed") {
 }
 
 TEST_CASE("kRoll enters rotate at rotation speed") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const TakeoffConfig config = MakeConfig(runway, plan);
   const VehicleState state =
@@ -153,13 +110,13 @@ TEST_CASE("kRoll enters rotate at rotation speed") {
 }
 
 TEST_CASE("kRotate enters climb after liftoff") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const TakeoffConfig config = MakeConfig(runway, plan);
   const double h_agl =
       kGains.liftoff_height_m + kGains.main_gear_height_m + 1.0;
-  const VehicleState state =
-      StateOnRunway(runway, 40.0 * kKnot, h_agl, false, 5.0 * kDegree);
+  const VehicleState state = StateOnRunway(runway, 40.0 * test::kKnot, h_agl,
+                                           false, 5.0 * test::kDegree);
   TakeoffMemory memory{.phase = TakeoffPhase::kRotate, .guidance = {}};
   const LandingOutput out = UpdateTakeoff(config, state, memory);
   REQUIRE(memory.phase == TakeoffPhase::kClimb);
@@ -176,12 +133,12 @@ TEST_CASE("kRotate enters climb after liftoff") {
 }
 
 TEST_CASE("kClimb finishes at target height") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const TakeoffConfig config = MakeConfig(runway, plan);
   const VehicleState state =
       StateOnRunway(runway, kGains.climb_airspeed_m_s, kGains.target_height_m,
-                    false, 5.0 * kDegree);
+                    false, 5.0 * test::kDegree);
   TakeoffMemory memory{.phase = TakeoffPhase::kClimb, .guidance = {}};
   const LandingOutput out = UpdateTakeoff(config, state, memory);
   REQUIRE(memory.phase == TakeoffPhase::kDone);
@@ -193,15 +150,17 @@ TEST_CASE("kClimb finishes at target height") {
 }
 
 TEST_CASE("kDone holds altitude and vy") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const TakeoffConfig config = MakeConfig(runway, plan);
   const VehicleState state =
       StateOnRunway(runway, kGains.climb_airspeed_m_s, kGains.target_height_m,
-                    false, 3.0 * kDegree);
+                    false, 3.0 * test::kDegree);
   TakeoffMemory memory{.phase = TakeoffPhase::kDone, .guidance = {}};
   const LandingOutput out = UpdateTakeoff(config, state, memory);
   CHECK(memory.phase == TakeoffPhase::kDone);
   CHECK(out.targets.vertical_mode == VerticalMode::kAltitude);
   CHECK(out.targets.throttle_mode == ThrottleMode::kAirspeed);
 }
+
+}  // namespace glidepath::fsw

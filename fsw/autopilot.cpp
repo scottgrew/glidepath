@@ -6,17 +6,12 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <numbers>
 
 namespace glidepath::fsw {
 namespace {
 
 double Slew(double target, double previous, double max_step) noexcept {
   return std::clamp(target, previous - max_step, previous + max_step);
-}
-
-double WrapPi(double angle_rad) noexcept {
-  return std::remainder(angle_rad, 2.0 * std::numbers::pi);
 }
 
 // One PI loop's gains and output limits. `sign` is +1 when the output rises

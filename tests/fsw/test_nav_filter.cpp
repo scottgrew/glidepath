@@ -10,22 +10,9 @@
 #include <cmath>
 #include <optional>
 
-namespace {
+namespace glidepath::fsw {
 
-using glidepath::fsw::CorrectAltitude;
-using glidepath::fsw::CorrectGnss;
-using glidepath::fsw::GeoPoint;
-using glidepath::fsw::GnssSample;
-using glidepath::fsw::InitNav;
-using glidepath::fsw::kDefaultSpecs;
-using glidepath::fsw::LocalPoint;
-using glidepath::fsw::NavAltitude;
-using glidepath::fsw::NavFilter;
-using glidepath::fsw::NavPosition;
-using glidepath::fsw::PredictNav;
-using glidepath::fsw::SensorFrame;
-using glidepath::fsw::ToGeo;
-using glidepath::fsw::ToLocal;
+namespace {
 
 constexpr double kDt = 1.0 / 40.0;
 constexpr GeoPoint kOrigin{.latitude_rad = 0.6538, .longitude_rad = -2.1313};
@@ -191,3 +178,4 @@ TEST_CASE("nav: altitude corrections pull the altitude, bad ones are ignored") {
   CHECK(filter.P == before.P);
   CHECK(Symmetric(filter.P));
 }
+}  // namespace glidepath::fsw

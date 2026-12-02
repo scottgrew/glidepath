@@ -1,8 +1,10 @@
 // Unit guardrail for the autopilot as a pure function: no simulator. Each case
 // feeds one hand-built state and checks the direction, limit or memory rule
-// the design fixes (.director/PLAN.md, M1 design).
+// the design fixes for M1.
 #include "fsw/autopilot.hpp"
 #include "fsw/types.hpp"
+
+#include "tests/support.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -11,24 +13,10 @@
 #include <limits>
 #include <numbers>
 
+namespace glidepath::fsw {
+
 namespace {
 
-using glidepath::fsw::ActuatorCommands;
-using glidepath::fsw::AutopilotConfig;
-using glidepath::fsw::AutopilotMemory;
-using glidepath::fsw::Engage;
-using glidepath::fsw::kControlRateHz;
-using glidepath::fsw::kDefaultGains;
-using glidepath::fsw::LateralMode;
-using glidepath::fsw::Targets;
-using glidepath::fsw::ThrottleMode;
-using glidepath::fsw::Trim;
-using glidepath::fsw::UpdateAutopilot;
-using glidepath::fsw::VehicleState;
-using glidepath::fsw::VerticalMode;
-using glidepath::fsw::YawMode;
-
-constexpr double kDegree = std::numbers::pi / 180.0;
 constexpr double kSurfaceStep = 1.0 / kControlRateHz;  // 1 per second.
 
 // Trim measured for the c172p at 4000 ft, 100 kt, heading east.
@@ -38,7 +26,7 @@ constexpr Trim kTrim{.commands = {.elevator = 0.0,
                                   .throttle = 0.7204,
                                   .flaps = 0.0,
                                   .brakes = 0.0},
-                     .pitch_rad = 0.392 * kDegree,
+                     .pitch_rad = 0.392 * test::kDegree,
                      .calibrated_airspeed_m_s = 51.4444};
 constexpr AutopilotConfig kConfig{.gains = kDefaultGains, .trim = kTrim};
 
@@ -48,15 +36,15 @@ constexpr VehicleState kLevel{.time_s = 0.0,
                               .longitude_rad = 0.0,
                               .altitude_m = 1219.2,
                               .roll_rad = 0.0,
-                              .pitch_rad = 0.392 * kDegree,
-                              .heading_rad = 90.0 * kDegree,
+                              .pitch_rad = 0.392 * test::kDegree,
+                              .heading_rad = 90.0 * test::kDegree,
                               .roll_rate_rad_s = 0.0,
                               .pitch_rate_rad_s = 0.0,
                               .yaw_rate_rad_s = 0.0,
                               .calibrated_airspeed_m_s = 51.4444,
                               .climb_rate_m_s = 0.0};
 constexpr Targets kOnTarget{.altitude_m = 1219.2,
-                            .heading_rad = 90.0 * kDegree,
+                            .heading_rad = 90.0 * test::kDegree,
                             .calibrated_airspeed_m_s = 51.4444};
 
 }  // namespace
@@ -92,7 +80,7 @@ TEST_CASE("each loop pushes the right surface the right way") {
   }
   SECTION("a heading to the right rolls right") {
     Targets targets = kOnTarget;
-    targets.heading_rad = 120.0 * kDegree;
+    targets.heading_rad = 120.0 * test::kDegree;
     AutopilotMemory memory = Engage(kTrim);
     ActuatorCommands out{};
     for (int i = 0; i < 40; ++i) {
@@ -106,7 +94,7 @@ TEST_CASE("a coordinated turn needs no rudder correction") {
   // Yaw rate exactly g tan(bank) / V is a coordinated turn: the yaw damper
   // must leave the rudder at trim. A wrong sign doubles the error instead.
   VehicleState state = kLevel;
-  state.roll_rad = 20.0 * kDegree;
+  state.roll_rad = 20.0 * test::kDegree;
   state.yaw_rate_rad_s =
       9.80665 * std::tan(state.roll_rad) / state.calibrated_airspeed_m_s;
   AutopilotMemory memory = Engage(kTrim);
@@ -118,9 +106,9 @@ TEST_CASE("a coordinated turn needs no rudder correction") {
 TEST_CASE("heading error wraps through north the short way") {
   // Heading 350 to target 010 is 20 deg right, not 340 deg left.
   VehicleState state = kLevel;
-  state.heading_rad = 350.0 * kDegree;
+  state.heading_rad = 350.0 * test::kDegree;
   Targets targets = kOnTarget;
-  targets.heading_rad = 10.0 * kDegree;
+  targets.heading_rad = 10.0 * test::kDegree;
   AutopilotMemory memory = Engage(kTrim);
   for (int i = 0; i < 40; ++i) UpdateAutopilot(kConfig, targets, state, memory);
   CHECK(memory.bank_command_rad > 0.0);
@@ -128,15 +116,15 @@ TEST_CASE("heading error wraps through north the short way") {
 
 TEST_CASE("bank command is capped at 25 deg and slews at 5 deg/s") {
   Targets targets = kOnTarget;
-  targets.heading_rad = 270.0 * kDegree;  // 180 deg away.
+  targets.heading_rad = 270.0 * test::kDegree;  // 180 deg away.
   AutopilotMemory memory = Engage(kTrim);
   UpdateAutopilot(kConfig, targets, kLevel, memory);
   CHECK(std::abs(memory.bank_command_rad) <=
-        5.0 * kDegree / kControlRateHz + 1e-12);
+        5.0 * test::kDegree / kControlRateHz + 1e-12);
   for (int i = 0; i < 400; ++i)
     UpdateAutopilot(kConfig, targets, kLevel, memory);
-  CHECK(std::abs(memory.bank_command_rad) <= 25.0 * kDegree + 1e-12);
-  CHECK(std::abs(memory.bank_command_rad) >= 25.0 * kDegree - 1e-9);
+  CHECK(std::abs(memory.bank_command_rad) <= 25.0 * test::kDegree + 1e-12);
+  CHECK(std::abs(memory.bank_command_rad) >= 25.0 * test::kDegree - 1e-9);
 }
 
 TEST_CASE("no surface moves more than 1 per second") {
@@ -247,12 +235,12 @@ TEST_CASE("min_pitch_rad enforces a pitch command floor") {
   AutopilotMemory memory = Engage(kTrim);
   const ActuatorCommands baseline =
       UpdateAutopilot(kConfig, targets, state, memory);
-  targets.min_pitch_rad = kTrim.pitch_rad - 10.0 * kDegree;
+  targets.min_pitch_rad = kTrim.pitch_rad - 10.0 * test::kDegree;
   memory = Engage(kTrim);
   const ActuatorCommands below_floor =
       UpdateAutopilot(kConfig, targets, state, memory);
   CHECK(below_floor.elevator == Catch::Approx(baseline.elevator).margin(1e-12));
-  targets.min_pitch_rad = kTrim.pitch_rad + 5.0 * kDegree;
+  targets.min_pitch_rad = kTrim.pitch_rad + 5.0 * test::kDegree;
   memory = Engage(kTrim);
   const ActuatorCommands above_floor =
       UpdateAutopilot(kConfig, targets, state, memory);
@@ -262,21 +250,21 @@ TEST_CASE("min_pitch_rad enforces a pitch command floor") {
 TEST_CASE("heading rudder sign holds the nose on yaw_heading_rad") {
   Targets targets = kOnTarget;
   targets.yaw_mode = YawMode::kHeading;
-  targets.yaw_heading_rad = 90.0 * kDegree;
+  targets.yaw_heading_rad = 90.0 * test::kDegree;
   VehicleState state = kLevel;
   state.yaw_rate_rad_s = 0.0;
   AutopilotMemory memory = Engage(kTrim);
 
-  state.heading_rad = 92.0 * kDegree;
+  state.heading_rad = 92.0 * test::kDegree;
   const double right = UpdateAutopilot(kConfig, targets, state, memory).rudder;
   CHECK(right > kTrim.commands.rudder);
 
-  state.heading_rad = 88.0 * kDegree;
+  state.heading_rad = 88.0 * test::kDegree;
   memory = Engage(kTrim);
   const double left = UpdateAutopilot(kConfig, targets, state, memory).rudder;
   CHECK(left < kTrim.commands.rudder);
 
-  state.heading_rad = 90.0 * kDegree;
+  state.heading_rad = 90.0 * test::kDegree;
   memory = Engage(kTrim);
   const double on = UpdateAutopilot(kConfig, targets, state, memory).rudder;
   CHECK(std::abs(on - kTrim.commands.rudder) < 1e-9);
@@ -285,7 +273,7 @@ TEST_CASE("heading rudder sign holds the nose on yaw_heading_rad") {
 TEST_CASE("roll loop gain scales with dynamic pressure only in de-crab") {
   Targets targets = kOnTarget;
   targets.lateral_mode = LateralMode::kBank;
-  targets.bank_rad = 10.0 * kDegree;
+  targets.bank_rad = 10.0 * test::kDegree;
   VehicleState state = kLevel;
   state.roll_rate_rad_s = 0.0;
 
@@ -328,7 +316,7 @@ TEST_CASE("heading rudder integral saturates at integral_limit over integral") {
   targets.yaw_mode = YawMode::kHeading;
   targets.yaw_heading_rad = 0.0;
   VehicleState state = kLevel;
-  state.heading_rad = 45.0 * kDegree;
+  state.heading_rad = 45.0 * test::kDegree;
   state.yaw_rate_rad_s = 0.0;
   AutopilotMemory memory = Engage(kTrim);
   const double i_cap = kDefaultGains.heading_rudder.integral_limit /
@@ -388,3 +376,4 @@ TEST_CASE("kAirspeed leaves the climb-rate loop's memory untouched") {
   CHECK(memory.climb_rate_command_m_s == 0.5);
   CHECK(memory.airspeed_pitch_integral_rad > 0.0);
 }
+}  // namespace glidepath::fsw

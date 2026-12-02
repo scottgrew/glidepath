@@ -9,6 +9,8 @@
 #include "fsw/autopilot.hpp"
 #include "fsw/types.hpp"
 
+#include "tests/support.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -17,15 +19,9 @@
 #include <string>
 #include <string_view>
 
+namespace glidepath::app {
+
 namespace {
-
-using glidepath::app::CycleRecord;
-using glidepath::app::FindScenario;
-using glidepath::app::Fly;
-using glidepath::app::Scenario;
-using glidepath::app::Telemetry;
-
-const std::filesystem::path kRoot{GLIDEPATH_JSBSIM_ROOT};
 
 bool HasKey(const std::string& json, std::string_view key) {
   return json.find(std::string("\"") + std::string(key) + "\":") !=
@@ -42,7 +38,7 @@ TEST_CASE("a recorded climb reads back cycle for cycle") {
   std::size_t records = 0;
   {
     Telemetry telemetry({.live_port = 0, .recording = path});
-    Fly(*climb, kRoot, [&](const CycleRecord& record) {
+    Fly(*climb, test::kJsbsimRoot, [&](const CycleRecord& record) {
       telemetry.publish(record);
       ++records;
     });
@@ -103,3 +99,4 @@ TEST_CASE("an unwritable recording path names the path") {
   CHECK_THROWS(
       Telemetry({.live_port = 0, .recording = "/nonexistent/dir/x.mcap"}));
 }
+}  // namespace glidepath::app

@@ -3,6 +3,8 @@
 #include "fsw/geodesy.hpp"
 #include "fsw/types.hpp"
 
+#include "tests/support.hpp"
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,28 +14,17 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
-#include <numbers>
 #include <vector>
+
+namespace glidepath::app {
 
 namespace {
 
-using glidepath::app::CycleRecord;
-using glidepath::app::FindScenario;
-using glidepath::app::Fly;
-using glidepath::app::Scenario;
-using glidepath::app::SensorOptions;
-using glidepath::app::StateSource;
-using glidepath::fsw::kStateFields;
-using glidepath::fsw::VehicleState;
-
-constexpr double kDegree = std::numbers::pi / 180.0;
 constexpr double kSettleS = 5.0;
 constexpr double kMaxHorizontalErrorM = 5.0;
 constexpr double kMaxAltitudeErrorM = 3.0;
-constexpr double kMaxTiltErrorRad = 2.0 * kDegree;
-constexpr double kMaxHeadingErrorRad = 3.0 * kDegree;
-
-const std::filesystem::path kRoot{GLIDEPATH_JSBSIM_ROOT};
+constexpr double kMaxTiltErrorRad = 2.0 * test::kDegree;
+constexpr double kMaxHeadingErrorRad = 3.0 * test::kDegree;
 
 struct NedError {
   Eigen::Vector3d position;
@@ -41,14 +32,15 @@ struct NedError {
   Eigen::Vector3d attitude;
 };
 
-Eigen::Matrix3d AttitudeMatrix(const VehicleState& state) {
+Eigen::Matrix3d AttitudeMatrix(const fsw::VehicleState& state) {
   const Eigen::AngleAxisd roll(state.roll_rad, Eigen::Vector3d::UnitX());
   const Eigen::AngleAxisd pitch(state.pitch_rad, Eigen::Vector3d::UnitY());
   const Eigen::AngleAxisd yaw(state.heading_rad, Eigen::Vector3d::UnitZ());
   return (yaw * pitch * roll).toRotationMatrix();
 }
 
-NedError Errors(const VehicleState& truth, const VehicleState& estimate) {
+NedError Errors(const fsw::VehicleState& truth,
+                const fsw::VehicleState& estimate) {
   const glidepath::fsw::GeoPoint truth_geo{
       .latitude_rad = truth.latitude_rad, .longitude_rad = truth.longitude_rad};
   const glidepath::fsw::GeoPoint estimate_geo{
@@ -70,8 +62,8 @@ NedError Errors(const VehicleState& truth, const VehicleState& estimate) {
           .attitude = axis.angle() * axis.axis()};
 }
 
-bool StatesNear(const VehicleState& a, const VehicleState& b) {
-  for (const auto& field : kStateFields) {
+bool StatesNear(const fsw::VehicleState& a, const fsw::VehicleState& b) {
+  for (const auto& field : fsw::kStateFields) {
     if (std::abs(a.*field.member - b.*field.member) > 1e-9) {
       return false;
     }
@@ -80,8 +72,8 @@ bool StatesNear(const VehicleState& a, const VehicleState& b) {
          a.nose_gear_on_ground == b.nose_gear_on_ground;
 }
 
-bool StateFinite(const VehicleState& state) {
-  for (const auto& field : kStateFields) {
+bool StateFinite(const fsw::VehicleState& state) {
+  for (const auto& field : fsw::kStateFields) {
     if (!std::isfinite(state.*field.member)) {
       return false;
     }
@@ -92,7 +84,7 @@ bool StateFinite(const VehicleState& state) {
 std::vector<CycleRecord> RunAutoland(const Scenario& scenario,
                                      const std::uint64_t seed) {
   std::vector<CycleRecord> records;
-  Fly(scenario, kRoot, {},
+  Fly(scenario, test::kJsbsimRoot, {},
       SensorOptions{.seed = seed, .source = StateSource::kEstimate},
       [&](const CycleRecord& record) { records.push_back(record); });
   return records;
@@ -112,7 +104,7 @@ TEST_CASE("estimate: autoland estimate errors stay within bounds") {
     double max_heading = 0.0;
     for (std::size_t index = 1; index < records.size(); ++index) {
       const CycleRecord& record = records[index];
-      const VehicleState& truth = records[index - 1].truth;
+      const fsw::VehicleState& truth = records[index - 1].truth;
       if (!record.nav.valid || truth.time_s < kSettleS) {
         continue;
       }
@@ -129,8 +121,8 @@ TEST_CASE("estimate: autoland estimate errors stay within bounds") {
                            2.0 * std::numbers::pi)));
     }
     INFO("seed " << seed << ": horizontal " << max_horizontal << " m, altitude "
-                 << max_altitude << " m, tilt " << max_tilt / kDegree
-                 << " deg, heading " << max_heading / kDegree << " deg");
+                 << max_altitude << " m, tilt " << max_tilt / test::kDegree
+                 << " deg, heading " << max_heading / test::kDegree << " deg");
     CHECK(max_horizontal < kMaxHorizontalErrorM);
     CHECK(max_altitude < kMaxAltitudeErrorM);
     CHECK(max_tilt < kMaxTiltErrorRad);
@@ -156,7 +148,8 @@ TEST_CASE("estimate: kTruth source copies truth into estimate each cycle") {
   const Scenario* autoland = FindScenario("autoland");
   REQUIRE(autoland != nullptr);
   std::vector<CycleRecord> records;
-  Fly(*autoland, kRoot, {}, SensorOptions{.source = StateSource::kTruth},
+  Fly(*autoland, test::kJsbsimRoot, {},
+      SensorOptions{.source = StateSource::kTruth},
       [&](const CycleRecord& record) { records.push_back(record); });
   REQUIRE(records.size() > 1);
   CHECK(StatesNear(records[0].estimate, records[0].truth));
@@ -177,3 +170,4 @@ TEST_CASE("estimate: every autoland estimate field stays finite") {
     }
   }
 }
+}  // namespace glidepath::app

@@ -17,30 +17,6 @@
 namespace glidepath::fsw {
 namespace {
 
-double Dot(const LocalPoint& a, const LocalPoint& b) noexcept {
-  return a.north_m * b.north_m + a.east_m * b.east_m;
-}
-
-double Cross(const LocalPoint& a, const LocalPoint& b) noexcept {
-  return a.north_m * b.east_m - a.east_m * b.north_m;
-}
-
-LocalPoint Subtract(const LocalPoint& a, const LocalPoint& b) noexcept {
-  return {.north_m = a.north_m - b.north_m, .east_m = a.east_m - b.east_m};
-}
-
-LocalPoint Scale(const LocalPoint& v, const double s) noexcept {
-  return {.north_m = v.north_m * s, .east_m = v.east_m * s};
-}
-
-LocalPoint Unit(const LocalPoint& v) noexcept {
-  const double length = std::hypot(v.north_m, v.east_m);
-  if (length < 1e-9) {
-    return {.north_m = 1.0, .east_m = 0.0};
-  }
-  return Scale(v, 1.0 / length);
-}
-
 bool WaypointPassed(const LocalPoint& leg_start,
                     const LocalPoint& waypoint_local,
                     const LocalPoint& aircraft_local) noexcept {

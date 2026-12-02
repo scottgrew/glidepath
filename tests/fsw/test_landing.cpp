@@ -6,96 +6,20 @@
 #include "fsw/runway.hpp"
 #include "fsw/types.hpp"
 
+#include "tests/allocation_counter.hpp"
+#include "tests/fsw/runway_fixture.hpp"
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <atomic>
 #include <cmath>
-#include <cstdlib>
-#include <new>
 #include <numbers>
 
-std::atomic<std::size_t> g_test_allocations{0};
+namespace glidepath::fsw {
 
 namespace {
-
-std::size_t AllocationCount() {
-  return g_test_allocations.load(std::memory_order_relaxed);
-}
-
-}  // namespace
-
-void* operator new(std::size_t size) {
-  void* ptr = std::malloc(size);
-  if (ptr == nullptr) {
-    throw std::bad_alloc();
-  }
-  g_test_allocations.fetch_add(1, std::memory_order_relaxed);
-  return ptr;
-}
-
-void* operator new[](std::size_t size) {
-  void* ptr = std::malloc(size);
-  if (ptr == nullptr) {
-    throw std::bad_alloc();
-  }
-  g_test_allocations.fetch_add(1, std::memory_order_relaxed);
-  return ptr;
-}
-
-void operator delete(void* ptr) noexcept {
-  std::free(ptr);
-}
-void operator delete[](void* ptr) noexcept {
-  std::free(ptr);
-}
-void operator delete(void* ptr, std::size_t) noexcept {
-  std::free(ptr);
-}
-void operator delete[](void* ptr, std::size_t) noexcept {
-  std::free(ptr);
-}
-
-namespace {
-
-using glidepath::fsw::ActuatorCommands;
-using glidepath::fsw::FlightPlan;
-using glidepath::fsw::GeoPoint;
-using glidepath::fsw::GuidanceMemory;
-using glidepath::fsw::kControlRateHz;
-using glidepath::fsw::kDefaultLanding;
-using glidepath::fsw::kPaloAlto31;
-using glidepath::fsw::LandingConfig;
-using glidepath::fsw::LandingGains;
-using glidepath::fsw::LandingMemory;
-using glidepath::fsw::LandingOutput;
-using glidepath::fsw::LandingPhase;
-using glidepath::fsw::LateralMode;
-using glidepath::fsw::LocalPoint;
-using glidepath::fsw::Runway;
-using glidepath::fsw::StartLanding;
-using glidepath::fsw::StartPlan;
-using glidepath::fsw::Targets;
-using glidepath::fsw::ThrottleMode;
-using glidepath::fsw::ToLocal;
-using glidepath::fsw::UpdateLanding;
-using glidepath::fsw::VehicleState;
-using glidepath::fsw::VerticalMode;
-using glidepath::fsw::Waypoint;
-using glidepath::fsw::YawMode;
-
-constexpr double kDegree = std::numbers::pi / 180.0;
-constexpr double kFoot = 0.3048;
 
 const LandingGains& kGains = kDefaultLanding;
-
-Runway kTestRunway() {
-  return {.threshold = {.latitude_rad = 37.0 * kDegree,
-                        .longitude_rad = -122.0 * kDegree},
-          .far_end = {.latitude_rad = 37.01 * kDegree,
-                      .longitude_rad = -122.01 * kDegree},
-          .elevation_m = 2.0 * kFoot};
-}
 
 FlightPlan StraightPlan(const Runway& runway) {
   const LocalPoint along = ToLocal(runway.far_end, runway.threshold);
@@ -106,10 +30,9 @@ FlightPlan StraightPlan(const Runway& runway) {
                           .east_m = -5000.0 * u.east_m};
   FlightPlan plan{};
   plan.origin = runway.threshold;
-  plan.waypoints[0] =
-      Waypoint{.position = glidepath::fsw::ToGeo(before, runway.threshold),
-               .altitude_m = 400.0,
-               .calibrated_airspeed_m_s = 40.0};
+  plan.waypoints[0] = Waypoint{.position = ToGeo(before, runway.threshold),
+                               .altitude_m = 400.0,
+                               .calibrated_airspeed_m_s = 40.0};
   plan.count = 1;
   return plan;
 }
@@ -118,12 +41,7 @@ VehicleState StateOnRunway(const Runway& runway, double along_m, double cross_m,
                            double heading_rad, double ground_speed,
                            double height_agl, bool main_wow, bool nose_wow,
                            double climb_rate) {
-  const LocalPoint u = ToLocal(runway.far_end, runway.threshold);
-  const double len = std::hypot(u.north_m, u.east_m);
-  const LocalPoint un{.north_m = u.north_m / len, .east_m = u.east_m / len};
-  const LocalPoint local{.north_m = along_m * un.north_m - cross_m * un.east_m,
-                         .east_m = along_m * un.east_m + cross_m * un.north_m};
-  const GeoPoint geo = glidepath::fsw::ToGeo(local, runway.threshold);
+  const GeoPoint geo = RunwayPointAt(runway, along_m, cross_m);
   return VehicleState{
       .time_s = 10.0,
       .latitude_rad = geo.latitude_rad,
@@ -149,30 +67,25 @@ LandingConfig MakeConfig(const Runway& runway, const FlightPlan& plan) {
   return LandingConfig{.gains = kGains, .runway = runway, .plan = &plan};
 }
 
-double RunwayHeading(const Runway& runway) {
-  const LocalPoint u = ToLocal(runway.far_end, runway.threshold);
-  return std::atan2(u.east_m, u.north_m);
-}
-
 }  // namespace
 
 TEST_CASE("UpdateLanding allocates nothing") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const VehicleState state =
       StateOnRunway(runway, -3000.0, 0.0, RunwayHeading(runway), 40.0, 200.0,
                     false, false, -2.0);
   LandingMemory memory = StartLanding(config, state);
-  const std::size_t before = AllocationCount();
+  const std::size_t before = test::AllocationCount();
   for (int i = 0; i < 100; ++i) {
     (void)UpdateLanding(config, state, memory);
   }
-  CHECK(AllocationCount() == before);
+  CHECK(test::AllocationCount() == before);
 }
 
 TEST_CASE("kApproach stays in approach above the flare height") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double h_agl = kGains.flare_height_m + kGains.main_gear_height_m + 5.0;
@@ -195,7 +108,7 @@ TEST_CASE("kApproach stays in approach above the flare height") {
 }
 
 TEST_CASE("kApproach enters flare below the flare height") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double h_main = kGains.flare_height_m - 1.0;
@@ -223,7 +136,7 @@ TEST_CASE("kApproach enters flare below the flare height") {
 }
 
 TEST_CASE("kFlare moves to rollout when the mains touch") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const VehicleState state = StateOnRunway(
@@ -238,7 +151,7 @@ TEST_CASE("kFlare moves to rollout when the mains touch") {
 }
 
 TEST_CASE("kFlare holds flare targets in the air") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double h_main = 4.0;
@@ -261,7 +174,7 @@ TEST_CASE("kFlare holds flare targets in the air") {
 }
 
 TEST_CASE("kRollout commands steering from the oracle formula") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double heading = RunwayHeading(runway) + 0.05;
@@ -284,7 +197,7 @@ TEST_CASE("kRollout commands steering from the oracle formula") {
 }
 
 TEST_CASE("kRollout stops with brakes once the nose is down and slow") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const VehicleState state =
@@ -299,11 +212,11 @@ TEST_CASE("kRollout stops with brakes once the nose is down and slow") {
 }
 
 TEST_CASE("flare pitch floor rises from entry pitch to flare pitch") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double entry_h = kGains.flare_height_m - 2.0;
-  const double entry_pitch = 2.0 * kDegree;
+  const double entry_pitch = 2.0 * test::kDegree;
   LandingMemory memory{.phase = LandingPhase::kFlare,
                        .flare_time_constant_s = 4.0,
                        .flare_entry_height_m = entry_h,
@@ -335,7 +248,7 @@ TEST_CASE("flare pitch floor rises from entry pitch to flare pitch") {
 }
 
 TEST_CASE("rollout cross-track sign: right of centerline steers left") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double heading = RunwayHeading(runway);
@@ -369,7 +282,7 @@ TEST_CASE("rollout cross-track sign: right of centerline steers left") {
 }
 
 TEST_CASE("decrab bank sign below start_height_m on approach") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double heading = RunwayHeading(runway);
@@ -403,7 +316,7 @@ TEST_CASE("decrab bank sign below start_height_m on approach") {
 }
 
 TEST_CASE("decrab bank is clamped at ten degrees") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double h_agl =
@@ -413,11 +326,11 @@ TEST_CASE("decrab bank is clamped at ten degrees") {
                     false, false, -2.0);
   LandingMemory memory = StartLanding(config, state);
   const LandingOutput out = UpdateLanding(config, state, memory);
-  CHECK(std::abs(out.targets.bank_rad) <= 10.0 * kDegree + 1e-12);
+  CHECK(std::abs(out.targets.bank_rad) <= 10.0 * test::kDegree + 1e-12);
 }
 
 TEST_CASE("yaw_mode is kHeading below start_height_m and coordinated above") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const double heading = RunwayHeading(runway);
@@ -440,7 +353,7 @@ TEST_CASE("yaw_mode is kHeading below start_height_m and coordinated above") {
 }
 
 TEST_CASE("kStopped holds rollout commands with brakes") {
-  const Runway runway = kTestRunway();
+  const Runway runway = TestRunway();
   const FlightPlan plan = StraightPlan(runway);
   const LandingConfig config = MakeConfig(runway, plan);
   const VehicleState state = StateOnRunway(
@@ -453,3 +366,5 @@ TEST_CASE("kStopped holds rollout commands with brakes") {
   CHECK(memory.phase == LandingPhase::kStopped);
   CHECK(out.ground_commands.brakes == kGains.brakes);
 }
+
+}  // namespace glidepath::fsw
