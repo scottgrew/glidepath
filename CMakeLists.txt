@@ -109,7 +109,8 @@ target_compile_options(
 
 add_library(glidepath_fsw STATIC fsw/attitude.cpp fsw/autopilot.cpp
                                  fsw/estimator.cpp fsw/guidance.cpp
-                                 fsw/landing.cpp fsw/takeoff.cpp)
+                                 fsw/landing.cpp fsw/pilot.cpp
+                                 fsw/takeoff.cpp)
 target_include_directories(glidepath_fsw PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(glidepath_fsw PUBLIC Eigen3::Eigen
                                              PRIVATE glidepath_warnings)
@@ -138,6 +139,7 @@ add_executable(glidepath_fsw_tests tests/fsw/allocation_counter.cpp
                                    tests/fsw/test_guidance.cpp
                                    tests/fsw/test_landing.cpp
                                    tests/fsw/test_nav_filter.cpp
+                                   tests/fsw/test_pilot.cpp
                                    tests/fsw/test_takeoff.cpp)
 target_link_libraries(
   glidepath_fsw_tests

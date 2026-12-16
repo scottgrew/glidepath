@@ -5,6 +5,7 @@
 #include "fsw/geodesy.hpp"
 #include "fsw/guidance.hpp"
 #include "fsw/landing.hpp"
+#include "fsw/pilot.hpp"
 #include "fsw/runway.hpp"
 #include "fsw/takeoff.hpp"
 #include "fsw/types.hpp"
@@ -17,7 +18,6 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
-#include <variant>
 
 namespace glidepath::app {
 namespace {
@@ -58,10 +58,7 @@ fsw::FlightPlan ClimbOut(const fsw::RunwayAxis& runway) {
                .calibrated_airspeed_m_s = fsw::kTakeoff.climb_airspeed_m_s}}};
 }
 
-using Mode =
-    std::variant<std::monostate, fsw::Guidance, fsw::Landing, fsw::Takeoff>;
-
-Mode StartMode(Mission mission, const fsw::VehicleState& state) {
+fsw::Mode StartMode(Mission mission, const fsw::VehicleState& state) {
   const fsw::RunwayAxis runway(fsw::kPaloAlto31);
   switch (mission) {
     case Mission::kTargets:
@@ -78,33 +75,6 @@ Mode StartMode(Mission mission, const fsw::VehicleState& state) {
   }
   return {};
 }
-
-// The flight software: the mode sets the targets, the autopilot flies them.
-struct Pilot {
-  fsw::ActuatorCommands Update(const fsw::VehicleState& state) {
-    fsw::Step step{.targets = targets};
-    if (auto* const guidance = std::get_if<fsw::Guidance>(&mode)) {
-      step.targets = guidance->Update(state);
-    } else if (auto* const landing = std::get_if<fsw::Landing>(&mode)) {
-      step = landing->Update(state, autopilot.last_commands.throttle);
-    } else if (auto* const takeoff = std::get_if<fsw::Takeoff>(&mode)) {
-      step = takeoff->Update(state);
-    }
-    done = step.done;
-    if (step.ground) {
-      return *step.ground;
-    }
-    targets = step.targets;
-    fsw::ActuatorCommands commands = autopilot.Update(targets, state);
-    commands.rudder = step.rudder.value_or(commands.rudder);
-    return commands;
-  }
-
-  fsw::Autopilot autopilot;
-  Mode mode;
-  fsw::Targets targets;
-  bool done = false;
-};
 
 void Step(sim::Plant& plant, const fsw::ActuatorCommands& commands, int steps) {
   for (int step = 0; step < steps; ++step) {
@@ -131,7 +101,7 @@ void Fly(const Scenario& scenario, const std::filesystem::path& jsbsim_root,
   }
   fsw::VehicleState truth = plant.truth();
   fsw::ActuatorCommands commands = plant.trim_commands();
-  Pilot pilot{
+  fsw::Pilot pilot{
       .autopilot = {.trim = {.commands = commands,
                              .pitch_rad = truth.pitch_rad,
                              .calibrated_airspeed_m_s =
