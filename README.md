@@ -50,9 +50,10 @@ All sensors have white noise. The IMU also has a constant bias drawn at the star
 
 ## Build
 
-macOS on Intel with Homebrew `cmake`, `zstd` and `lz4`. CMake fetches JSBSim, Eigen, Catch2, MCAP and the Foxglove SDK.
+Ubuntu on x86-64. CMake fetches JSBSim, Eigen, Catch2, MCAP and the Foxglove SDK.
 
 ```
+sudo apt install clang clang-format clang-tidy cmake git ninja-build libzstd-dev liblz4-dev
 make build
 make test      # unit tests and closed-loop flights
 make check     # clang-format, clang-tidy
