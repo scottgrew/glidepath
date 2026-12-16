@@ -9,8 +9,6 @@
 
 #include <variant>
 
-namespace glidepath::fsw {
-
 // std::monostate holds the targets as they were last set.
 using Mode = std::variant<std::monostate, Guidance, Landing, Takeoff>;
 
@@ -23,5 +21,3 @@ struct Pilot {
   Targets targets;
   bool done = false;  // Stopped on the runway.
 };
-
-}  // namespace glidepath::fsw

@@ -4,15 +4,11 @@
 #include <cstdlib>
 #include <new>
 
-std::atomic<std::size_t> g_test_allocations{0};
-
-namespace glidepath::test {
+static std::atomic<std::size_t> g_test_allocations{0};
 
 std::size_t AllocationCount() noexcept {
   return g_test_allocations.load(std::memory_order_relaxed);
 }
-
-}  // namespace glidepath::test
 
 void* operator new(std::size_t size) {
   void* ptr = std::malloc(size);

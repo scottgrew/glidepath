@@ -15,9 +15,7 @@ class FGFDMExec;
 }
 class SGPropertyNode;
 
-namespace glidepath::sim {
-
-inline constexpr double kRateHz = 120.0;  // JSBSim steps per second.
+inline constexpr double kSimRateHz = 120.0;  // JSBSim steps per second.
 
 // A steady wind: speed over the ground and the true direction it blows from.
 struct Wind {
@@ -26,7 +24,7 @@ struct Wind {
 };
 
 struct InitialCondition {
-  fsw::GeoPoint position{};
+  GeoPoint position{};
   double altitude_m{};  // Above mean sea level.
   double calibrated_airspeed_m_s{};
   double heading_rad{};  // True heading, 0 north, pi/2 east.
@@ -50,11 +48,11 @@ class Plant {
   Plant& operator=(Plant&&) = delete;
 
   // Returns the normalised control positions JSBSim found at trim.
-  fsw::ActuatorCommands trim_commands() const;
-  // Applies controls for one simulation step at kRateHz.
-  void step(const fsw::ActuatorCommands& controls);
+  ActuatorCommands trim_commands() const;
+  // Applies controls for one simulation step at kSimRateHz.
+  void step(const ActuatorCommands& controls);
   // Returns the current truth state in SI units.
-  fsw::VehicleState truth() const;
+  VehicleState truth() const;
   // Body specific force without gravity, m/s^2.
   Eigen::Vector3d specific_force() const;
 
@@ -70,5 +68,3 @@ class Plant {
   std::array<SGPropertyNode*, 3> specific_force_{};
   SGPropertyNode* steer_ = nullptr;
 };
-
-}  // namespace glidepath::sim

@@ -8,8 +8,6 @@
 #include <algorithm>
 #include <cmath>
 
-namespace glidepath::fsw {
-
 struct Runway {
   GeoPoint threshold;  // Where the landing direction begins.
   GeoPoint far_end;
@@ -75,5 +73,3 @@ inline double CenterlineSteer(const RunwayAxis& runway,
         kCenterline.yaw_rate * state.yaw_rate_rad_s),
       -1.0, 1.0);
 }
-
-}  // namespace glidepath::fsw

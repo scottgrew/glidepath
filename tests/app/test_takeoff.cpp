@@ -9,8 +9,6 @@
 #include <optional>
 #include <vector>
 
-namespace glidepath::app {
-
 TEST_CASE("takeoff from KPAO runway 31 reaches 1000 ft") {
   const Scenario* takeoff = FindScenario("takeoff");
   REQUIRE(takeoff != nullptr);
@@ -64,5 +62,3 @@ TEST_CASE("takeoff from KPAO runway 31 reaches 1000 ft") {
   REQUIRE(time_to_1000ft.has_value());
   CHECK(*time_to_1000ft < 100.0);  // reference 68.4 s
 }
-
-}  // namespace glidepath::app

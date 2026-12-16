@@ -8,15 +8,10 @@
 
 #include <variant>
 
-namespace glidepath::fsw {
-namespace {
-
 template <typename... Cases>
 struct Match : Cases... {
   using Cases::operator()...;
 };
-
-}  // namespace
 
 ActuatorCommands Pilot::Update(const VehicleState& state) {
   // One case per mode: a mode without one does not compile.
@@ -39,5 +34,3 @@ ActuatorCommands Pilot::Update(const VehicleState& state) {
   commands.rudder = step.rudder.value_or(commands.rudder);
   return commands;
 }
-
-}  // namespace glidepath::fsw

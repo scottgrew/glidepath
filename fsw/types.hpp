@@ -7,8 +7,6 @@
 #include <cstddef>
 #include <utility>
 
-namespace glidepath::fsw {
-
 inline constexpr double kControlRateHz = 40.0;  // Flight software cycle.
 inline constexpr double kControlPeriodS = 1.0 / kControlRateHz;
 
@@ -88,5 +86,3 @@ bool AllFinite(const std::array<Field<Record>, N>& fields,
     return std::isfinite(record.*field.second);
   });
 }
-
-}  // namespace glidepath::fsw

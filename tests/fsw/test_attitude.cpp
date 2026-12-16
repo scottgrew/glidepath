@@ -12,10 +12,6 @@
 #include <numbers>
 #include <optional>
 
-namespace glidepath::fsw {
-
-namespace {
-
 constexpr double kDt = 1.0 / 40.0;
 
 struct Euler {
@@ -24,42 +20,40 @@ struct Euler {
   double yaw;
 };
 
-Eigen::Matrix3d BodyToNed(const Euler& e) {
+static Eigen::Matrix3d BodyToNed(const Euler& e) {
   return (Eigen::AngleAxisd(e.yaw, Eigen::Vector3d::UnitZ()) *
           Eigen::AngleAxisd(e.pitch, Eigen::Vector3d::UnitY()) *
           Eigen::AngleAxisd(e.roll, Eigen::Vector3d::UnitX()))
       .toRotationMatrix();
 }
 
-Euler EulerOf(const Eigen::Quaterniond& q) {
+static Euler EulerOf(const Eigen::Quaterniond& q) {
   const Eigen::Matrix3d r = q.normalized().toRotationMatrix();
   return {.roll = std::atan2(r(2, 1), r(2, 2)),
           .pitch = -std::asin(r(2, 0)),
           .yaw = std::atan2(r(1, 0), r(0, 0))};
 }
 
-double Wrap(const double angle) {
+static double Wrap(const double angle) {
   return std::remainder(angle, 2.0 * std::numbers::pi);
 }
 
 // Specific force a - g in body axes for NED acceleration a_ned.
-ImuSample Imu(const Euler& truth, const Eigen::Vector3d& accel_ned,
-              const Eigen::Vector3d& gyro_body) {
+static ImuSample Imu(const Euler& truth, const Eigen::Vector3d& accel_ned,
+                     const Eigen::Vector3d& gyro_body) {
   const Eigen::Matrix3d r = BodyToNed(truth);
   const Eigen::Vector3d force =
       r.transpose() * (accel_ned - Eigen::Vector3d(0.0, 0.0, kGravity));
   return {.gyro_rad_s = gyro_body, .accel_m_s2 = force};
 }
 
-Eigen::Vector3d Mag(const Euler& truth) {
+static Eigen::Vector3d Mag(const Euler& truth) {
   return BodyToNed(truth).transpose() * kMagneticFieldNedNt;
 }
 
-AttitudeFilter FilterAt(const Euler& e) {
+static AttitudeFilter FilterAt(const Euler& e) {
   return {.attitude = Eigen::Quaterniond(BodyToNed(e))};
 }
-
-}  // namespace
 
 TEST_CASE("attitude: init recovers a level, north-facing attitude") {
   const Euler truth{.roll = 0.0, .pitch = 0.0, .yaw = 0.0};
@@ -166,5 +160,3 @@ TEST_CASE("attitude: specific force outside 0.8 g to 1.2 g is not used") {
   }
   CHECK(std::abs(EulerOf(filter.attitude).roll) < 0.1 * test::kDegree);
 }
-
-}  // namespace glidepath::fsw

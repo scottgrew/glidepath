@@ -22,10 +22,6 @@
 #include <string_view>
 #include <vector>
 
-namespace glidepath::app {
-
-namespace {
-
 constexpr double kRunwayLengthM = 744.0;  // threshold to far end, measured
 constexpr double kThresholdElevationM = 6.7 * test::kFoot;
 
@@ -48,9 +44,8 @@ constexpr TouchdownLimits kCrosswindLimits{
     .min_along_m = 100.0,
     .max_along_m = 400.0};
 
-void LogEstimateGateMetrics(const std::vector<CycleRecord>& records,
-                            const std::string_view scenario) {
-  constexpr double kMainGearHeightM = glidepath::fsw::kMainGearHeightM;
+static void LogEstimateGateMetrics(const std::vector<CycleRecord>& records,
+                                   const std::string_view scenario) {
   double max_altitude_error_m = 0.0;
   std::optional<std::size_t> main_touchdown;
   for (std::size_t i = 0; i < records.size(); ++i) {
@@ -89,9 +84,9 @@ void LogEstimateGateMetrics(const std::vector<CycleRecord>& records,
   WARN(xtk_line);
 }
 
-void CheckAutolandTouchdown(const std::string_view scenario,
-                            const std::vector<CycleRecord>& records,
-                            const TouchdownLimits& limits) {
+static void CheckAutolandTouchdown(const std::string_view scenario,
+                                   const std::vector<CycleRecord>& records,
+                                   const TouchdownLimits& limits) {
   LogEstimateGateMetrics(records, scenario);
   std::optional<std::size_t> main_touchdown;
   std::optional<std::size_t> nose_touchdown;
@@ -139,7 +134,7 @@ void CheckAutolandTouchdown(const std::string_view scenario,
   CHECK(at_td.along < limits.max_along_m);
 }
 
-void CheckCrosswindLanding(std::string_view scenario_name) {
+static void CheckCrosswindLanding(std::string_view scenario_name) {
   const Scenario* scenario = FindScenario(scenario_name);
   REQUIRE(scenario != nullptr);
   std::vector<CycleRecord> records;
@@ -147,8 +142,6 @@ void CheckCrosswindLanding(std::string_view scenario_name) {
       [&](const CycleRecord& record) { records.push_back(record); });
   CheckAutolandTouchdown(scenario_name, records, kCrosswindLimits);
 }
-
-}  // namespace
 
 TEST_CASE("autoland lands on KPAO runway 31 and stops on it") {
   const Scenario* autoland = FindScenario("autoland");
@@ -235,5 +228,3 @@ TEST_CASE("autoland_xwind_left_5 lands within crosswind limits") {
 TEST_CASE("autoland_xwind_right_5 lands within crosswind limits") {
   CheckCrosswindLanding("autoland_xwind_right_5");
 }
-
-}  // namespace glidepath::app

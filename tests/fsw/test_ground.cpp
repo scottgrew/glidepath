@@ -11,12 +11,8 @@
 #include <algorithm>
 #include <cmath>
 
-namespace glidepath::fsw {
-
-namespace {
-
 // North-pointing runway through (37, -122).
-Runway NorthRunway() {
+static Runway NorthRunway() {
   return {.threshold = {.latitude_rad = 37.0 * test::kDegree,
                         .longitude_rad = -122.0 * test::kDegree},
           .far_end = {.latitude_rad = 38.0 * test::kDegree,
@@ -24,8 +20,9 @@ Runway NorthRunway() {
           .elevation_m = 0.0};
 }
 
-VehicleState AtLocal(const Runway& runway, double along_m, double cross_m,
-                     double heading_rad, double yaw_rate) {
+static VehicleState AtLocal(const Runway& runway, double along_m,
+                            double cross_m, double heading_rad,
+                            double yaw_rate) {
   const GeoPoint geo = RunwayPointAt(runway, along_m, cross_m);
   return VehicleState{
       .time_s = 0.0,
@@ -47,8 +44,6 @@ VehicleState AtLocal(const Runway& runway, double along_m, double cross_m,
       .nose_gear_on_ground = true,
   };
 }
-
-}  // namespace
 
 TEST_CASE("RunwayAxis::Locate at the threshold is along zero") {
   const Runway runway = NorthRunway();
@@ -94,5 +89,3 @@ TEST_CASE("heading error to the right: steer is positive") {
   CHECK(steer == Catch::Approx(expected).margin(1e-9));
   CHECK(steer > 0.0);
 }
-
-}  // namespace glidepath::fsw

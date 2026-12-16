@@ -19,16 +19,10 @@
 #include <string>
 #include <string_view>
 
-namespace glidepath::app {
-
-namespace {
-
-bool HasKey(const std::string& json, std::string_view key) {
+static bool HasKey(const std::string& json, std::string_view key) {
   return json.find(std::string("\"") + std::string(key) + "\":") !=
          std::string::npos;
 }
-
-}  // namespace
 
 TEST_CASE("a recorded climb reads back cycle for cycle") {
   const Scenario* climb = FindScenario("climb");
@@ -73,13 +67,13 @@ TEST_CASE("a recorded climb reads back cycle for cycle") {
   REQUIRE(!first_flight.empty());
   CHECK(first_flight.front() == '{');
   CHECK(first_flight.back() == '}');
-  for (const auto& [name, member] : glidepath::fsw::kStateFields) {
+  for (const auto& [name, member] : kStateFields) {
     CHECK(HasKey(first_flight, name));
   }
-  for (const auto& [name, member] : glidepath::fsw::kTargetFields) {
+  for (const auto& [name, member] : kTargetFields) {
     CHECK(HasKey(first_flight, name));
   }
-  for (const auto& [name, member] : glidepath::fsw::kCommandFields) {
+  for (const auto& [name, member] : kCommandFields) {
     CHECK(HasKey(first_flight, name));
   }
   for (const std::string_view key :
@@ -99,4 +93,3 @@ TEST_CASE("an unwritable recording path names the path") {
   CHECK_THROWS(
       Telemetry({.live_port = 0, .recording = "/nonexistent/dir/x.mcap"}));
 }
-}  // namespace glidepath::app

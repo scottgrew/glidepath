@@ -20,11 +20,7 @@
 #include <numeric>
 #include <vector>
 
-namespace glidepath::sim {
-
-namespace {
-
-constexpr double kGravity = 9.80665;
+constexpr double kStandardGravity = 9.80665;
 
 constexpr InitialCondition kCruise{
     .position = {.latitude_rad = 37.4 * test::kDegree,
@@ -33,8 +29,8 @@ constexpr InitialCondition kCruise{
     .calibrated_airspeed_m_s = 100.0 * test::kKnot,
     .heading_rad = 90.0 * test::kDegree};
 
-fsw::VehicleState LevelTruth(const double time_s) {
-  return fsw::VehicleState{
+static VehicleState LevelTruth(const double time_s) {
+  return VehicleState{
       .time_s = time_s,
       .latitude_rad = kCruise.position.latitude_rad,
       .longitude_rad = kCruise.position.longitude_rad,
@@ -55,11 +51,11 @@ fsw::VehicleState LevelTruth(const double time_s) {
   };
 }
 
-Eigen::Vector3d LevelSpecificForce() {
-  return {0.0, 0.0, -kGravity};
+static Eigen::Vector3d LevelSpecificForce() {
+  return {0.0, 0.0, -kStandardGravity};
 }
 
-double StdDev(const std::vector<double>& samples) {
+static double StdDev(const std::vector<double>& samples) {
   const double mean = std::accumulate(samples.begin(), samples.end(), 0.0) /
                       static_cast<double>(samples.size());
   double sum = 0.0;
@@ -70,12 +66,10 @@ double StdDev(const std::vector<double>& samples) {
   return std::sqrt(sum / static_cast<double>(samples.size() - 1));
 }
 
-}  // namespace
-
 TEST_CASE("sensors: same seed gives identical frames") {
   SensorModel a(42);
   SensorModel b(42);
-  const fsw::VehicleState truth = LevelTruth(0.0);
+  const VehicleState truth = LevelTruth(0.0);
   const Eigen::Vector3d specific_force = LevelSpecificForce();
   const auto frame_a = a.Sample(truth, specific_force);
   const auto frame_b = b.Sample(truth, specific_force);
@@ -88,7 +82,7 @@ TEST_CASE("sensors: same seed gives identical frames") {
 TEST_CASE("sensors: different seeds diverge") {
   SensorModel a(1);
   SensorModel b(2);
-  const fsw::VehicleState truth = LevelTruth(0.0);
+  const VehicleState truth = LevelTruth(0.0);
   const Eigen::Vector3d specific_force = LevelSpecificForce();
   const auto frame_a = a.Sample(truth, specific_force);
   const auto frame_b = b.Sample(truth, specific_force);
@@ -97,15 +91,15 @@ TEST_CASE("sensors: different seeds diverge") {
 
 TEST_CASE("sensors: noise standard deviations match the specs") {
   SensorModel model(12345);
-  const double dt_s = 1.0 / fsw::kControlRateHz;
-  const double gyro_sigma = fsw::kSensors.gyro_noise_rad_s;
-  const double accel_sigma = fsw::kSensors.accel_noise_m_s2;
-  const double gnss_sigma = fsw::kSensors.gnss_horizontal_m;
-  const double velocity_sigma = fsw::kSensors.gnss_velocity_m_s;
-  const double baro_sigma = fsw::kSensors.baro_pa;
-  const double mag_sigma = fsw::kSensors.magnetometer_nt;
-  const double pitot_sigma = fsw::kSensors.pitot_pa;
-  const double radar_sigma = fsw::RadarSigmaM(10.0);
+  const double dt_s = 1.0 / kControlRateHz;
+  const double gyro_sigma = kSensors.gyro_noise_rad_s;
+  const double accel_sigma = kSensors.accel_noise_m_s2;
+  const double gnss_sigma = kSensors.gnss_horizontal_m;
+  const double velocity_sigma = kSensors.gnss_velocity_m_s;
+  const double baro_sigma = kSensors.baro_pa;
+  const double mag_sigma = kSensors.magnetometer_nt;
+  const double pitot_sigma = kSensors.pitot_pa;
+  const double radar_sigma = RadarSigmaM(10.0);
 
   constexpr std::size_t kFrames = 20000;
   std::vector<double> gyro_x{};
@@ -125,7 +119,7 @@ TEST_CASE("sensors: noise standard deviations match the specs") {
   pitot.reserve(kFrames / 2 + 1);
   radar.reserve(kFrames);
 
-  fsw::VehicleState truth = LevelTruth(0.0);
+  VehicleState truth = LevelTruth(0.0);
   truth.altitude_m = 20.0;
   truth.height_above_ground_m = 10.0;
   const Eigen::Vector3d specific_force = LevelSpecificForce();
@@ -139,26 +133,25 @@ TEST_CASE("sensors: noise standard deviations match the specs") {
                         model.accel_bias_m_s2()[2]);
     }
     if (sample.gnss) {
-      const fsw::LocalFrame frame_at_truth(fsw::PositionOf(truth));
+      const LocalFrame frame_at_truth(PositionOf(truth));
       gnss_north.push_back(frame_at_truth.ToLocal(sample.gnss->position).x());
       gnss_vel.push_back(sample.gnss->velocity_ned_m_s.x() -
                          truth.north_velocity_m_s);
     }
     if (sample.baro_pa) {
-      baro.push_back(*sample.baro_pa -
-                     glidepath::fsw::IsaPressurePa(truth.altitude_m));
+      baro.push_back(*sample.baro_pa - IsaPressurePa(truth.altitude_m));
     }
     if (sample.mag_nt) {
       const Eigen::AngleAxisd roll(truth.roll_rad, Eigen::Vector3d::UnitX());
       const Eigen::AngleAxisd pitch(truth.pitch_rad, Eigen::Vector3d::UnitY());
       const Eigen::AngleAxisd yaw(truth.heading_rad, Eigen::Vector3d::UnitZ());
-      const Eigen::Vector3d& field_ned = fsw::kMagneticFieldNedNt;
+      const Eigen::Vector3d& field_ned = kMagneticFieldNedNt;
       const Eigen::Vector3d expected =
           (yaw * pitch * roll).toRotationMatrix().transpose() * field_ned;
       mag_x.push_back(sample.mag_nt->x() - expected.x());
     }
     if (sample.pitot_pa) {
-      const double dynamic = 0.5 * glidepath::fsw::kSeaLevelDensityKgM3 *
+      const double dynamic = 0.5 * kSeaLevelDensityKgM3 *
                              truth.calibrated_airspeed_m_s *
                              truth.calibrated_airspeed_m_s;
       pitot.push_back(*sample.pitot_pa - dynamic);
@@ -188,7 +181,7 @@ TEST_CASE("sensors: the IMU bias stays constant") {
   SensorModel model(777);
   const Eigen::Vector3d gyro_bias_start = model.gyro_bias_rad_s();
   const Eigen::Vector3d accel_bias_start = model.accel_bias_m_s2();
-  const fsw::VehicleState truth = LevelTruth(0.0);
+  const VehicleState truth = LevelTruth(0.0);
   const Eigen::Vector3d specific_force = LevelSpecificForce();
   for (int frame = 0; frame < 400; ++frame) {
     (void)model.Sample(truth, specific_force);
@@ -200,8 +193,8 @@ TEST_CASE("sensors: the IMU bias stays constant") {
 TEST_CASE("sensors: initial bias spread matches sigma_b") {
   constexpr std::size_t kSeeds = 2000;
   constexpr std::int64_t kLateFrame = 400;
-  const double dt_s = 1.0 / fsw::kControlRateHz;
-  const fsw::VehicleState truth = LevelTruth(0.0);
+  const double dt_s = 1.0 / kControlRateHz;
+  const VehicleState truth = LevelTruth(0.0);
   const Eigen::Vector3d specific_force = LevelSpecificForce();
   const double frame0_tolerance =
       3.0 * std::sqrt(2.0 / static_cast<double>(kSeeds));
@@ -221,7 +214,7 @@ TEST_CASE("sensors: initial bias spread matches sigma_b") {
     accel_frame0.push_back(model.accel_bias_m_s2()[0]);
 
     for (std::int64_t frame = 0; frame < kLateFrame; ++frame) {
-      fsw::VehicleState advancing = truth;
+      VehicleState advancing = truth;
       advancing.time_s = static_cast<double>(frame) * dt_s;
       (void)model.Sample(advancing, specific_force);
     }
@@ -229,25 +222,25 @@ TEST_CASE("sensors: initial bias spread matches sigma_b") {
     accel_frame400.push_back(model.accel_bias_m_s2()[0]);
   }
 
-  CHECK(std::abs(StdDev(gyro_frame0) - fsw::kSensors.gyro_bias_rad_s) <
-        frame0_tolerance * fsw::kSensors.gyro_bias_rad_s);
-  CHECK(std::abs(StdDev(accel_frame0) - fsw::kSensors.accel_bias_m_s2) <
-        frame0_tolerance * fsw::kSensors.accel_bias_m_s2);
-  CHECK(std::abs(StdDev(gyro_frame400) - fsw::kSensors.gyro_bias_rad_s) <
-        frame0_tolerance * fsw::kSensors.gyro_bias_rad_s);
-  CHECK(std::abs(StdDev(accel_frame400) - fsw::kSensors.accel_bias_m_s2) <
-        frame0_tolerance * fsw::kSensors.accel_bias_m_s2);
+  CHECK(std::abs(StdDev(gyro_frame0) - kSensors.gyro_bias_rad_s) <
+        frame0_tolerance * kSensors.gyro_bias_rad_s);
+  CHECK(std::abs(StdDev(accel_frame0) - kSensors.accel_bias_m_s2) <
+        frame0_tolerance * kSensors.accel_bias_m_s2);
+  CHECK(std::abs(StdDev(gyro_frame400) - kSensors.gyro_bias_rad_s) <
+        frame0_tolerance * kSensors.gyro_bias_rad_s);
+  CHECK(std::abs(StdDev(accel_frame400) - kSensors.accel_bias_m_s2) <
+        frame0_tolerance * kSensors.accel_bias_m_s2);
 }
 
 TEST_CASE("sensors: radar is invalid outside the valid height band") {
   SensorModel model(99);
   const Eigen::Vector3d specific_force = LevelSpecificForce();
-  fsw::VehicleState low = LevelTruth(0.0);
+  VehicleState low = LevelTruth(0.0);
   low.height_above_ground_m = 0.4;
   const auto below = model.Sample(low, specific_force);
   CHECK(!below.radar_m);
 
-  fsw::VehicleState high = LevelTruth(0.025);
+  VehicleState high = LevelTruth(0.025);
   high.height_above_ground_m = 51.0;
   const auto above = model.Sample(high, specific_force);
   CHECK(!above.radar_m);
@@ -256,7 +249,7 @@ TEST_CASE("sensors: radar is invalid outside the valid height band") {
 TEST_CASE("sensors: each sensor is due only on its period") {
   SensorModel model(7);
   const Eigen::Vector3d specific_force = LevelSpecificForce();
-  fsw::VehicleState low = LevelTruth(0.0);
+  VehicleState low = LevelTruth(0.0);
   low.altitude_m = 20.0;
   low.height_above_ground_m = 10.0;
   (void)model.Sample(low, specific_force);
@@ -275,8 +268,7 @@ TEST_CASE(
   Plant plant(test::kJsbsimRoot, kCruise);
   const Eigen::Vector3d force = plant.specific_force();
   const double magnitude = std::hypot(force[0], std::hypot(force[1], force[2]));
-  CHECK(magnitude == Catch::Approx(kGravity).margin(0.02 * kGravity));
+  CHECK(magnitude ==
+        Catch::Approx(kStandardGravity).margin(0.02 * kStandardGravity));
   CHECK(force[2] < 0.0);
 }
-
-}  // namespace glidepath::sim

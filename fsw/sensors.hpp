@@ -6,8 +6,6 @@
 #include <Eigen/Core>
 #include <optional>
 
-namespace glidepath::fsw {
-
 struct ImuSample {
   Eigen::Vector3d gyro_rad_s;
   Eigen::Vector3d accel_m_s2;  // Specific force, body axes.
@@ -61,5 +59,3 @@ constexpr double RadarSigmaM(double height_m) noexcept {
 // WMM2025 (NOAA/BGS, WMM_2025.COF via pygeomag 1.1.0) at 37.4611° N,
 // 122.1150° W, 2 m, epoch 2026.89: declination 12.71° E, inclination 60.84°.
 inline const Eigen::Vector3d kMagneticFieldNedNt(22426.3, 5058.2, 41205.2);
-
-}  // namespace glidepath::fsw

@@ -11,35 +11,32 @@
 #include <cmath>
 #include <cstddef>
 
-namespace glidepath::fsw {
-
-namespace {
-
 constexpr double kDt = 1.0 / 40.0;
 constexpr GeoPoint kOrigin{.latitude_rad = 0.6538, .longitude_rad = -2.1313};
 
-GnssSample Fix(const Eigen::Vector2d& at, const Eigen::Vector3d& velocity) {
+static GnssSample Fix(const Eigen::Vector2d& at,
+                      const Eigen::Vector3d& velocity) {
   return {.position = LocalFrame(kOrigin).ToGeo(at),
           .velocity_ned_m_s = velocity};
 }
 
-NavFilter Started(const Eigen::Vector3d& velocity, const double altitude_m) {
+static NavFilter Started(const Eigen::Vector3d& velocity,
+                         const double altitude_m) {
   return {Fix({0.0, 0.0}, velocity), {.value = altitude_m, .sigma = 2.0}};
 }
 
 // Positions (index 0) or velocities (index 1) of the three axes.
-Eigen::Vector3d States(const NavFilter& filter, const Eigen::Index index) {
+static Eigen::Vector3d States(const NavFilter& filter,
+                              const Eigen::Index index) {
   return {filter.axes[0].x(index), filter.axes[1].x(index),
           filter.axes[2].x(index)};
 }
 
-bool Symmetric(const NavFilter& filter) {
+static bool Symmetric(const NavFilter& filter) {
   return std::ranges::all_of(filter.axes, [](const AxisFilter& axis) {
     return std::abs(axis.P(0, 1) - axis.P(1, 0)) < 1e-9;
   });
 }
-
-}  // namespace
 
 TEST_CASE("nav: init starts at the fix with the GNSS velocity") {
   const NavFilter filter = Started({30.0, 1.0, -2.0}, 120.0);
@@ -191,5 +188,3 @@ TEST_CASE("nav: altitude corrections pull the altitude") {
   CHECK(std::abs(filter.axes[2].x(0) + 10.0) < 0.05);
   CHECK(Symmetric(filter));
 }
-
-}  // namespace glidepath::fsw

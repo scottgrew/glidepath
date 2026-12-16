@@ -8,8 +8,6 @@
 
 #include <cstdint>
 
-namespace glidepath::fsw {
-
 enum class TakeoffPhase : std::uint8_t { kRoll, kRotate, kClimb, kDone };
 
 // Measured on the c172p.
@@ -32,5 +30,3 @@ struct Takeoff {
   Guidance guidance;  // Lateral guidance on the climb.
   TakeoffPhase phase = TakeoffPhase::kRoll;
 };
-
-}  // namespace glidepath::fsw

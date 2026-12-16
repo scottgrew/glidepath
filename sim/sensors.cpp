@@ -13,10 +13,6 @@
 #include <cstdint>
 #include <numbers>
 
-namespace glidepath::sim {
-
-using fsw::kSensors;
-
 double SensorModel::Noise(double sigma) {
   const auto uniform = [this] {
     constexpr std::uint64_t kMask = 0x001FFFFFFFFFFFFFULL;
@@ -39,14 +35,13 @@ SensorModel::SensorModel(std::uint64_t seed)
       gyro_bias_(Noise3(kSensors.gyro_bias_rad_s)),
       accel_bias_(Noise3(kSensors.accel_bias_m_s2)) {}
 
-fsw::SensorFrame SensorModel::Sample(
-    const fsw::VehicleState& truth,
-    const Eigen::Vector3d& specific_force_m_s2) {
+SensorFrame SensorModel::Sample(const VehicleState& truth,
+                                const Eigen::Vector3d& specific_force_m_s2) {
   const std::int64_t cycle = cycle_++;
-  fsw::SensorFrame frame{.time_s = truth.time_s,
-                         .main_gear_on_ground = truth.main_gear_on_ground,
-                         .nose_gear_on_ground = truth.nose_gear_on_ground};
-  if (!fsw::AllFinite(fsw::kStateFields, truth)) {
+  SensorFrame frame{.time_s = truth.time_s,
+                    .main_gear_on_ground = truth.main_gear_on_ground,
+                    .nose_gear_on_ground = truth.nose_gear_on_ground};
+  if (!AllFinite(kStateFields, truth)) {
     return frame;
   }
 
@@ -63,29 +58,25 @@ fsw::SensorFrame SensorModel::Sample(
                                    truth.east_velocity_m_s,
                                    -truth.climb_rate_m_s);
     frame.gnss = {
-        .position =
-            fsw::LocalFrame(fsw::PositionOf(truth)).ToGeo({north, east}),
+        .position = LocalFrame(PositionOf(truth)).ToGeo({north, east}),
         .velocity_ned_m_s = velocity + Noise3(kSensors.gnss_velocity_m_s)};
   }
   if (cycle % kSensors.slow_cycles == 0) {
-    frame.baro_pa =
-        fsw::IsaPressurePa(truth.altitude_m) + Noise(kSensors.baro_pa);
+    frame.baro_pa = IsaPressurePa(truth.altitude_m) + Noise(kSensors.baro_pa);
     const Eigen::Quaterniond body_to_ned =
-        fsw::FromEuler({.roll_rad = truth.roll_rad,
-                        .pitch_rad = truth.pitch_rad,
-                        .heading_rad = truth.heading_rad});
-    frame.mag_nt = body_to_ned.conjugate() * fsw::kMagneticFieldNedNt +
+        FromEuler({.roll_rad = truth.roll_rad,
+                   .pitch_rad = truth.pitch_rad,
+                   .heading_rad = truth.heading_rad});
+    frame.mag_nt = body_to_ned.conjugate() * kMagneticFieldNedNt +
                    Noise3(kSensors.magnetometer_nt);
-    frame.pitot_pa = 0.5 * fsw::kSeaLevelDensityKgM3 *
+    frame.pitot_pa = 0.5 * kSeaLevelDensityKgM3 *
                          truth.calibrated_airspeed_m_s *
                          truth.calibrated_airspeed_m_s +
                      Noise(kSensors.pitot_pa);
   }
   const double height = truth.height_above_ground_m;
   if (kSensors.RadarReads(height)) {
-    frame.radar_m = height + Noise(fsw::RadarSigmaM(height));
+    frame.radar_m = height + Noise(RadarSigmaM(height));
   }
   return frame;
 }
-
-}  // namespace glidepath::sim

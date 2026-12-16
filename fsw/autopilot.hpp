@@ -10,8 +10,6 @@
 #include <numbers>
 #include <optional>
 
-namespace glidepath::fsw {
-
 // A heading to hold, or a bank angle from guidance.
 enum class LateralMode : std::uint8_t { kHeading, kBank };
 // An altitude to hold, a climb rate (the glideslope and the flare: the
@@ -127,5 +125,3 @@ struct Autopilot {
   double RudderCorrection(const Targets& targets, const VehicleState& state,
                           double gain_scale) noexcept;
 };
-
-}  // namespace glidepath::fsw

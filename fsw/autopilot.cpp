@@ -5,13 +5,10 @@
 #include <algorithm>
 #include <cmath>
 
-namespace glidepath::fsw {
-namespace {
-
 // The turn rate and the gain schedule divide by airspeed.
 constexpr double kMinAirspeed = 1.0;
 
-double Slew(double target, double previous, double rate_per_s) noexcept {
+static double Slew(double target, double previous, double rate_per_s) noexcept {
   return std::clamp(target, previous - rate_per_s * kControlPeriodS,
                     previous + rate_per_s * kControlPeriodS);
 }
@@ -31,7 +28,8 @@ struct PiLoop {
 
 // Conditional integration: while the output is pinned at a limit and the
 // error pushes it further, the integral does not grow, so it never winds up.
-double RunLoop(const PiLoop& loop, double error, double& integral) noexcept {
+static double RunLoop(const PiLoop& loop, double error,
+                      double& integral) noexcept {
   const auto output = [&] {
     return loop.base +
            loop.scale *
@@ -45,8 +43,6 @@ double RunLoop(const PiLoop& loop, double error, double& integral) noexcept {
   }
   return std::clamp(output(), loop.low, loop.high);
 }
-
-}  // namespace
 
 // Pitch from the climb-rate loop (altitude and climb-rate modes) or from the
 // airspeed loop, nose up when fast.
@@ -163,5 +159,3 @@ ActuatorCommands Autopilot::Update(const Targets& targets,
                    .brakes = 0.0};
   return last_commands;
 }
-
-}  // namespace glidepath::fsw

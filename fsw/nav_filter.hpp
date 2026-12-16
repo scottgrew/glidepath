@@ -10,8 +10,6 @@
 #include <array>
 #include <cstddef>
 
-namespace glidepath::fsw {
-
 struct Measurement {
   double value;
   double sigma;
@@ -83,5 +81,3 @@ struct NavFilter {
   double origin_altitude_m;  // The down axis is zero here.
   std::array<AxisFilter, 3> axes;
 };
-
-}  // namespace glidepath::fsw

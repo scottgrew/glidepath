@@ -23,13 +23,6 @@
 #include <tuple>
 #include <vector>
 
-namespace glidepath::sim {
-namespace {
-
-using fsw::ActuatorCommands;
-using fsw::kFoot;
-using fsw::VehicleState;
-
 // JSBSim property, our member, lower limit (the upper limit is always 1).
 constexpr auto kCommands =
     std::to_array<std::tuple<const char*, double ActuatorCommands::*, double>>({
@@ -62,16 +55,14 @@ constexpr auto kState =
         {"position/h-agl-ft", &VehicleState::height_above_ground_m, kFoot},
     });
 
-SGPropertyNode* RequireNode(const JSBSim::FGFDMExec& fdm,
-                            const std::string& path) {
+static SGPropertyNode* RequireNode(const JSBSim::FGFDMExec& fdm,
+                                   const std::string& path) {
   SGPropertyNode* const node = fdm.GetPropertyManager()->GetNode(path);
   if (node == nullptr) {
     throw std::runtime_error(std::format("JSBSim has no property {}", path));
   }
   return node;
 }
-
-}  // namespace
 
 Plant::Plant(const std::filesystem::path& jsbsim_root,
              const InitialCondition& ic, bool stream_to_flightgear) {
@@ -120,13 +111,13 @@ Plant::~Plant() = default;
 
 // Sets the initial condition with the engine running, and trims.
 void Plant::Start(const InitialCondition& ic) {
-  fdm_->Setdt(1.0 / kRateHz);
+  fdm_->Setdt(1.0 / kSimRateHz);
   const std::shared_ptr<JSBSim::FGInitialCondition> init = fdm_->GetIC();
   init->SetGeodLatitudeRadIC(ic.position.latitude_rad);
   init->SetLongitudeRadIC(ic.position.longitude_rad);
   init->SetTerrainElevationFtIC(ic.terrain_elevation_m * (1.0 / kFoot));
   init->SetAltitudeASLFtIC(ic.altitude_m * (1.0 / kFoot));
-  init->SetVcalibratedKtsIC(ic.calibrated_airspeed_m_s * (1.0 / fsw::kKnot));
+  init->SetVcalibratedKtsIC(ic.calibrated_airspeed_m_s * (1.0 / kKnot));
   init->SetPsiRadIC(ic.heading_rad);
   init->SetFlightPathAngleRadIC(0.0);
   // Wind goes in the initial condition: trim re-initialises the atmosphere
@@ -157,7 +148,7 @@ void Plant::Start(const InitialCondition& ic) {
   }
 }
 
-fsw::ActuatorCommands Plant::trim_commands() const {
+ActuatorCommands Plant::trim_commands() const {
   // Trim also sets fcs/pitch-trim-cmd-norm; elevator 0 means "at trim".
   ActuatorCommands controls{};
   for (std::size_t i = 0; i < kCommands.size(); ++i) {
@@ -166,8 +157,8 @@ fsw::ActuatorCommands Plant::trim_commands() const {
   return controls;
 }
 
-void Plant::step(const fsw::ActuatorCommands& controls) {
-  for (const auto& [name, member] : fsw::kCommandFields) {
+void Plant::step(const ActuatorCommands& controls) {
+  for (const auto& [name, member] : kCommandFields) {
     if (!std::isfinite(controls.*member)) {
       throw std::invalid_argument(
           std::format("control {} is not finite", name));
@@ -184,7 +175,7 @@ void Plant::step(const fsw::ActuatorCommands& controls) {
   }
 }
 
-fsw::VehicleState Plant::truth() const {
+VehicleState Plant::truth() const {
   VehicleState state{};
   for (std::size_t i = 0; i < kState.size(); ++i) {
     const auto& [property, member, scale] = kState.at(i);
@@ -204,5 +195,3 @@ Eigen::Vector3d Plant::specific_force() const {
                          specific_force_[2]->getDoubleValue()) *
          kFoot;
 }
-
-}  // namespace glidepath::sim

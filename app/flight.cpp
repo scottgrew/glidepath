@@ -19,89 +19,79 @@
 #include <functional>
 #include <optional>
 
-namespace glidepath::app {
-namespace {
-
-using fsw::kDegree;
-using fsw::kFoot;
-using fsw::kKnot;
-
-constexpr int kStepsPerCycle =
-    static_cast<int>(sim::kRateHz / fsw::kControlRateHz);
+constexpr int kStepsPerCycle = static_cast<int>(kSimRateHz / kControlRateHz);
 static_assert(
-    kStepsPerCycle * fsw::kControlRateHz == sim::kRateHz,
+    kStepsPerCycle * kControlRateHz == kSimRateHz,
     "the simulator rate must be a whole multiple of the control rate");
 
 // The straight-in approach, joined by way of an en-route fix and an initial
 // fix 8 nm out.
-fsw::FlightPlan JoinFinal(const fsw::RunwayAxis& runway) {
-  fsw::FlightPlan plan = fsw::StraightIn(runway);
-  const fsw::GeoPoint enroute{.latitude_rad = 37.330 * kDegree,
-                              .longitude_rad = -121.970 * kDegree};
-  plan.waypoints.insert(
-      plan.waypoints.begin(),
-      {{.position = plan.frame.ToLocal(enroute),
-        .altitude_m = 3000.0 * kFoot,
-        .calibrated_airspeed_m_s = 100.0 * kKnot},
-       {.position = -8.0 * fsw::kNauticalMile * runway.direction,
-        .altitude_m = 2000.0 * kFoot,
-        .calibrated_airspeed_m_s = 80.0 * kKnot}});
+static FlightPlan JoinFinal(const RunwayAxis& runway) {
+  FlightPlan plan = StraightIn(runway);
+  const GeoPoint enroute{.latitude_rad = 37.330 * kDegree,
+                         .longitude_rad = -121.970 * kDegree};
+  plan.waypoints.insert(plan.waypoints.begin(),
+                        {{.position = plan.frame.ToLocal(enroute),
+                          .altitude_m = 3000.0 * kFoot,
+                          .calibrated_airspeed_m_s = 100.0 * kKnot},
+                         {.position = -8.0 * kNauticalMile * runway.direction,
+                          .altitude_m = 2000.0 * kFoot,
+                          .calibrated_airspeed_m_s = 80.0 * kKnot}});
   return plan;
 }
 
 // The runway heading, to a point 5 km past the far end.
-fsw::FlightPlan ClimbOut(const fsw::RunwayAxis& runway) {
+static FlightPlan ClimbOut(const RunwayAxis& runway) {
   return {.frame = runway.frame,
           .waypoints = {
               {.position = (runway.length_m + 5000.0) * runway.direction,
-               .altitude_m = runway.elevation_m + fsw::kTakeoff.target_height_m,
-               .calibrated_airspeed_m_s = fsw::kTakeoff.climb_airspeed_m_s}}};
+               .altitude_m = runway.elevation_m + kTakeoff.target_height_m,
+               .calibrated_airspeed_m_s = kTakeoff.climb_airspeed_m_s}}};
 }
 
-fsw::Mode StartMode(Mission mission, const fsw::VehicleState& state) {
-  const fsw::RunwayAxis runway(fsw::kPaloAlto31);
+static Mode StartMode(Mission mission, const VehicleState& state) {
+  const RunwayAxis runway(kPaloAlto31);
   switch (mission) {
     case Mission::kTargets:
       break;
     case Mission::kApproach:
-      return fsw::StartPlan(JoinFinal(runway), state);
+      return StartPlan(JoinFinal(runway), state);
     case Mission::kLand:
-      return fsw::Landing{
-          .runway = runway,
-          .guidance = fsw::StartPlan(fsw::StraightIn(runway), state)};
+      return Landing{.runway = runway,
+                     .guidance = StartPlan(StraightIn(runway), state)};
     case Mission::kTakeOff:
-      return fsw::Takeoff{.runway = runway,
-                          .guidance = fsw::StartPlan(ClimbOut(runway), state)};
+      return Takeoff{.runway = runway,
+                     .guidance = StartPlan(ClimbOut(runway), state)};
   }
   return {};
 }
 
-void Step(sim::Plant& plant, const fsw::ActuatorCommands& commands, int steps) {
+static void StepPlant(Plant& plant, const ActuatorCommands& commands,
+                      int steps) {
   for (int step = 0; step < steps; ++step) {
     plant.step(commands);
   }
 }
 
-void Apply(const TargetChange& change, fsw::Targets& targets) {
+static void Apply(const TargetChange& change, Targets& targets) {
   targets.altitude_m = change.altitude_m.value_or(targets.altitude_m);
   targets.heading_rad = change.heading_rad.value_or(targets.heading_rad);
   targets.calibrated_airspeed_m_s =
       change.calibrated_airspeed_m_s.value_or(targets.calibrated_airspeed_m_s);
 }
 
-}  // namespace
-
 void Fly(const Scenario& scenario, const std::filesystem::path& jsbsim_root,
          const std::function<void(const CycleRecord&)>& record,
          const FlightOptions& options) {
-  const sim::InitialCondition& start = scenario.start;
-  sim::Plant plant(jsbsim_root, start, options.stream_to_flightgear);
+  const InitialCondition& start = scenario.start;
+  Plant plant(jsbsim_root, start, options.stream_to_flightgear);
   if (start.on_ground) {
-    Step(plant, {}, static_cast<int>(2.0 * sim::kRateHz));  // Settle the gear.
+    StepPlant(plant, {},
+              static_cast<int>(2.0 * kSimRateHz));  // Settle the gear.
   }
-  fsw::VehicleState truth = plant.truth();
-  fsw::ActuatorCommands commands = plant.trim_commands();
-  fsw::Pilot pilot{
+  VehicleState truth = plant.truth();
+  ActuatorCommands commands = plant.trim_commands();
+  Pilot pilot{
       .autopilot = {.trim = {.commands = commands,
                              .pitch_rad = truth.pitch_rad,
                              .calibrated_airspeed_m_s =
@@ -113,8 +103,8 @@ void Fly(const Scenario& scenario, const std::filesystem::path& jsbsim_root,
 
   const bool estimating = options.state_source.value_or(
                               scenario.state_source) == StateSource::kEstimate;
-  sim::SensorModel sensors(options.sensor_seed);
-  fsw::Estimator estimator{.terrain_elevation_m = start.terrain_elevation_m};
+  SensorModel sensors(options.sensor_seed);
+  Estimator estimator{.terrain_elevation_m = start.terrain_elevation_m};
   if (estimating) {
     sensors.Sample(truth, plant.specific_force());  // The trimmed state's.
   }
@@ -124,15 +114,15 @@ void Fly(const Scenario& scenario, const std::filesystem::path& jsbsim_root,
           .commands = commands});
 
   const std::int64_t cycles =
-      std::llround(scenario.duration_s * fsw::kControlRateHz);
+      std::llround(scenario.duration_s * kControlRateHz);
   auto change = scenario.changes.begin();
   for (std::int64_t cycle = 0; cycle < cycles; ++cycle) {
-    const double time_s = static_cast<double>(cycle) / fsw::kControlRateHz;
+    const double time_s = static_cast<double>(cycle) / kControlRateHz;
     for (; change != scenario.changes.end() && change->at_s <= time_s + 1e-9;
          ++change) {
       Apply(*change, pilot.targets);
     }
-    const std::optional<fsw::VehicleState> estimate =
+    const std::optional<VehicleState> estimate =
         estimating
             ? estimator.Update(sensors.Sample(truth, plant.specific_force()))
             : truth;
@@ -140,7 +130,7 @@ void Fly(const Scenario& scenario, const std::filesystem::path& jsbsim_root,
     if (estimate) {
       commands = pilot.Update(*estimate);  // Without one, the last are held.
     }
-    Step(plant, commands, kStepsPerCycle);
+    StepPlant(plant, commands, kStepsPerCycle);
     truth = plant.truth();
     record({.truth = truth,
             .estimate = estimate,
@@ -151,5 +141,3 @@ void Fly(const Scenario& scenario, const std::filesystem::path& jsbsim_root,
     }
   }
 }
-
-}  // namespace glidepath::app

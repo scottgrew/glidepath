@@ -14,8 +14,6 @@
 #include <filesystem>
 #include <vector>
 
-namespace glidepath::app {
-
 TEST_CASE("the approach scenario flies the KPAO runway 31 centerline") {
   const Scenario* approach = FindScenario("approach");
   REQUIRE(approach != nullptr);
@@ -59,5 +57,3 @@ TEST_CASE("the approach scenario flies the KPAO runway 31 centerline") {
   CHECK(max_bank < 30.0 * test::kDegree);    // measured 26.5 deg
   CHECK(min_airspeed > 65.0 * test::kKnot);  // measured 74.1 kt
 }
-
-}  // namespace glidepath::app

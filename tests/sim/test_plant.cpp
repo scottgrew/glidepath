@@ -15,10 +15,6 @@
 #include <numbers>
 #include <stdexcept>
 
-namespace glidepath::sim {
-
-namespace {
-
 // Level cruise at 4000 ft and 100 kt calibrated, heading east.
 constexpr InitialCondition kCruise{
     .position = {.latitude_rad = 37.4 * test::kDegree,
@@ -28,14 +24,14 @@ constexpr InitialCondition kCruise{
     .heading_rad = 90.0 * test::kDegree};
 
 // Holds the same commands for the given time and returns the final state.
-fsw::VehicleState Fly(Plant& plant, const fsw::ActuatorCommands& commands,
-                      double seconds) {
-  const long steps = std::lround(seconds * kRateHz);
+static VehicleState Fly(Plant& plant, const ActuatorCommands& commands,
+                        double seconds) {
+  const long steps = std::lround(seconds * kSimRateHz);
   for (long i = 0; i < steps; ++i) plant.step(commands);
   return plant.truth();
 }
 
-bool AllFinite(const fsw::VehicleState& s) {
+static bool AllFinite(const VehicleState& s) {
   for (const double v :
        {s.time_s, s.latitude_rad, s.longitude_rad, s.altitude_m, s.roll_rad,
         s.pitch_rad, s.heading_rad, s.roll_rate_rad_s, s.pitch_rate_rad_s,
@@ -46,19 +42,17 @@ bool AllFinite(const fsw::VehicleState& s) {
 }
 
 // State after flying from trim with one command offset from its trim value.
-fsw::VehicleState Offset(double fsw::ActuatorCommands::* field, double delta,
-                         double seconds) {
+static VehicleState Offset(double ActuatorCommands::* field, double delta,
+                           double seconds) {
   Plant plant(test::kJsbsimRoot, kCruise);
-  fsw::ActuatorCommands commands = plant.trim_commands();
+  ActuatorCommands commands = plant.trim_commands();
   commands.*field += delta;
   return Fly(plant, commands, seconds);
 }
 
-}  // namespace
-
 TEST_CASE("the trimmed state starts at the initial condition at time zero") {
   const Plant plant(test::kJsbsimRoot, kCruise);
-  const fsw::VehicleState s = plant.truth();
+  const VehicleState s = plant.truth();
   CHECK(s.time_s == 0.0);
   CHECK(std::abs(s.latitude_rad - kCruise.position.latitude_rad) < 1e-9);
   CHECK(std::abs(s.longitude_rad - kCruise.position.longitude_rad) < 1e-9);
@@ -68,12 +62,12 @@ TEST_CASE("the trimmed state starts at the initial condition at time zero") {
 
 TEST_CASE("trim commands hold level cruise for 60 s") {
   Plant plant(test::kJsbsimRoot, kCruise);
-  const fsw::ActuatorCommands trim = plant.trim_commands();
+  const ActuatorCommands trim = plant.trim_commands();
   for (int i = 0; i < 60 * 120; ++i) {
     plant.step(trim);
     REQUIRE(AllFinite(plant.truth()));
   }
-  const fsw::VehicleState s = plant.truth();
+  const VehicleState s = plant.truth();
   CHECK(std::abs(s.time_s - 60.0) < 1e-9);
   CHECK(std::abs(s.altitude_m - kCruise.altitude_m) < 0.6);  // measured 0.095
   CHECK(std::abs(s.calibrated_airspeed_m_s - kCruise.calibrated_airspeed_m_s) <
@@ -86,46 +80,46 @@ TEST_CASE("trim commands hold level cruise for 60 s") {
 TEST_CASE("identical runs give identical states") {
   Plant a(test::kJsbsimRoot, kCruise);
   Plant b(test::kJsbsimRoot, kCruise);
-  fsw::ActuatorCommands commands = a.trim_commands();
+  ActuatorCommands commands = a.trim_commands();
   commands.elevator -= 0.1;
   CHECK(Fly(a, commands, 10.0) == Fly(b, commands, 10.0));
 }
 
 TEST_CASE("each command moves the aircraft in the JSBSim sign convention") {
   const double level_pitch =
-      Offset(&fsw::ActuatorCommands::elevator, 0.0, 2.0).pitch_rad;
+      Offset(&ActuatorCommands::elevator, 0.0, 2.0).pitch_rad;
   // Negative elevator pulls the nose up: measured +23.6 deg in 2 s.
-  CHECK(Offset(&fsw::ActuatorCommands::elevator, -0.3, 2.0).pitch_rad >
+  CHECK(Offset(&ActuatorCommands::elevator, -0.3, 2.0).pitch_rad >
         level_pitch + 10.0 * test::kDegree);
   // Positive elevator pushes the nose down: measured -22.4 deg.
-  CHECK(Offset(&fsw::ActuatorCommands::elevator, 0.3, 2.0).pitch_rad <
+  CHECK(Offset(&ActuatorCommands::elevator, 0.3, 2.0).pitch_rad <
         level_pitch - 10.0 * test::kDegree);
   // Positive aileron rolls right: measured +27.9 deg.
-  CHECK(Offset(&fsw::ActuatorCommands::aileron, 0.3, 2.0).roll_rad >
+  CHECK(Offset(&ActuatorCommands::aileron, 0.3, 2.0).roll_rad >
         15.0 * test::kDegree);
   // Positive rudder yaws the nose left: measured -5.8 deg of heading.
-  CHECK(Offset(&fsw::ActuatorCommands::rudder, 0.3, 2.0).heading_rad <
+  CHECK(Offset(&ActuatorCommands::rudder, 0.3, 2.0).heading_rad <
         kCruise.heading_rad - 2.0 * test::kDegree);
   // Closing the throttle loses height: measured -119 m in 20 s.
-  CHECK(Offset(&fsw::ActuatorCommands::throttle, -1.0, 20.0).altitude_m <
+  CHECK(Offset(&ActuatorCommands::throttle, -1.0, 20.0).altitude_m <
         kCruise.altitude_m - 60.0);
 }
 
 TEST_CASE("commands outside their range are clamped") {
   // JSBSim itself does not clamp: elevator -5 and -1 give different pitch
   // there. Each pair below lands beyond the same limit, so it must match.
-  CHECK(Offset(&fsw::ActuatorCommands::elevator, -5.0, 2.0) ==
-        Offset(&fsw::ActuatorCommands::elevator, -1.0, 2.0));
-  CHECK(Offset(&fsw::ActuatorCommands::aileron, 5.0, 2.0) ==
-        Offset(&fsw::ActuatorCommands::aileron, 1.0, 2.0));
-  // fsw::Trim throttle is 0.72, so both offsets fall below the 0 limit.
-  CHECK(Offset(&fsw::ActuatorCommands::throttle, -5.0, 2.0) ==
-        Offset(&fsw::ActuatorCommands::throttle, -1.0, 2.0));
+  CHECK(Offset(&ActuatorCommands::elevator, -5.0, 2.0) ==
+        Offset(&ActuatorCommands::elevator, -1.0, 2.0));
+  CHECK(Offset(&ActuatorCommands::aileron, 5.0, 2.0) ==
+        Offset(&ActuatorCommands::aileron, 1.0, 2.0));
+  // Trim throttle is 0.72, so both offsets fall below the 0 limit.
+  CHECK(Offset(&ActuatorCommands::throttle, -5.0, 2.0) ==
+        Offset(&ActuatorCommands::throttle, -1.0, 2.0));
 }
 
 TEST_CASE("a non-finite command is rejected") {
   Plant plant(test::kJsbsimRoot, kCruise);
-  fsw::ActuatorCommands commands = plant.trim_commands();
+  ActuatorCommands commands = plant.trim_commands();
   commands.aileron = std::numeric_limits<double>::quiet_NaN();
   CHECK_THROWS_AS(plant.step(commands), std::invalid_argument);
 }
@@ -142,4 +136,3 @@ TEST_CASE("an untrimmable airspeed reports a trim failure") {
   CHECK_THROWS_WITH(Plant(test::kJsbsimRoot, slow),
                     Catch::Matchers::ContainsSubstring("trim"));
 }
-}  // namespace glidepath::sim

@@ -16,11 +16,7 @@
 
 #include <cmath>
 
-namespace glidepath::fsw {
-
-namespace {
-
-FlightPlan StraightPlan(const Runway& runway) {
+static FlightPlan StraightPlan(const Runway& runway) {
   const LocalFrame frame(runway.threshold);
   return {.frame = frame,
           .waypoints = {
@@ -29,8 +25,9 @@ FlightPlan StraightPlan(const Runway& runway) {
                .calibrated_airspeed_m_s = kTakeoff.climb_airspeed_m_s}}};
 }
 
-VehicleState StateOnRunway(const Runway& runway, double airspeed,
-                           double height_agl, bool main_wow, double pitch) {
+static VehicleState StateOnRunway(const Runway& runway, double airspeed,
+                                  double height_agl, bool main_wow,
+                                  double pitch) {
   return VehicleState{
       .time_s = 5.0,
       .latitude_rad = runway.threshold.latitude_rad,
@@ -52,25 +49,23 @@ VehicleState StateOnRunway(const Runway& runway, double airspeed,
   };
 }
 
-Takeoff StartTakeoff(const Runway& runway, const VehicleState& state,
-                     TakeoffPhase phase = TakeoffPhase::kRoll) {
+static Takeoff StartTakeoff(const Runway& runway, const VehicleState& state,
+                            TakeoffPhase phase = TakeoffPhase::kRoll) {
   return {.runway = RunwayAxis(runway),
           .guidance = StartPlan(StraightPlan(runway), state),
           .phase = phase};
 }
-
-}  // namespace
 
 TEST_CASE("UpdateTakeoff allocates nothing") {
   const Runway runway = TestRunway();
   const VehicleState state =
       StateOnRunway(runway, 20.0 * test::kKnot, 1.5, true, 0.0);
   Takeoff takeoff = StartTakeoff(runway, state);
-  const std::size_t before = test::AllocationCount();
+  const std::size_t before = AllocationCount();
   for (int i = 0; i < 100; ++i) {
     (void)takeoff.Update(state);
   }
-  CHECK(test::AllocationCount() == before);
+  CHECK(AllocationCount() == before);
 }
 
 TEST_CASE("kRoll stays on the ground below rotation speed") {
@@ -148,5 +143,3 @@ TEST_CASE("kDone holds altitude and vy") {
   CHECK(out.targets.vertical_mode == VerticalMode::kAltitude);
   CHECK(out.targets.throttle_mode == ThrottleMode::kAirspeed);
 }
-
-}  // namespace glidepath::fsw

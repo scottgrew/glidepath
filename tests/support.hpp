@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <numbers>
 
-namespace glidepath::test {
+namespace test {
 
 inline constexpr double kDegree = std::numbers::pi / 180.0;
 inline constexpr double kFoot = 0.3048;
@@ -48,4 +48,4 @@ inline double RunwayHeadingRad() noexcept {
 inline const std::filesystem::path kJsbsimRoot{GLIDEPATH_JSBSIM_ROOT};
 #endif
 
-}  // namespace glidepath::test
+}  // namespace test

@@ -15,17 +15,13 @@
 #include <optional>
 #include <vector>
 
-namespace glidepath::fsw {
-
-namespace {
-
 constexpr double kPeriodS = 1.0 / kControlRateHz;
 
-Estimator Started() {
+static Estimator Started() {
   return {.terrain_elevation_m = kPaloAlto31.elevation_m};
 }
 
-SensorFrame FullFrame(const double time_s) {
+static SensorFrame FullFrame(const double time_s) {
   return {.time_s = time_s,
           .imu = {{.gyro_rad_s = {0.0, 0.0, 0.0},
                    .accel_m_s2 = {0.0, 0.0, -9.80665}}},
@@ -38,8 +34,8 @@ SensorFrame FullFrame(const double time_s) {
 }
 
 // Runs `cycles` cycles of FullFrame from t = 0 with the radar height given.
-VehicleState RunWithRadar(const std::optional<double> height_m,
-                          const int cycles) {
+static VehicleState RunWithRadar(const std::optional<double> height_m,
+                                 const int cycles) {
   Estimator estimator = Started();
   std::optional<VehicleState> last;
   for (int cycle = 0; cycle < cycles; ++cycle) {
@@ -52,8 +48,6 @@ VehicleState RunWithRadar(const std::optional<double> height_m,
   REQUIRE(last.has_value());
   return *last;
 }
-
-}  // namespace
 
 TEST_CASE("estimator: ISA pressure altitude and density match the oracle") {
   CHECK(IsaPressurePa(0.0) == Catch::Approx(101325.0).margin(0.1));
@@ -194,5 +188,3 @@ TEST_CASE("estimator: radar heights outside 0.5 to 50 m are not used") {
   CHECK(RunWithRadar(20.0, kCycles).height_above_ground_m ==
         Catch::Approx(20.0).margin(0.1));
 }
-
-}  // namespace glidepath::fsw

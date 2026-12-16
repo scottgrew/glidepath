@@ -10,8 +10,6 @@
 #include <cstddef>
 #include <vector>
 
-namespace glidepath::fsw {
-
 struct Waypoint {
   Eigen::Vector2d position;  // In the plan's frame.
   double altitude_m;
@@ -42,5 +40,3 @@ struct Guidance {
 
 // Starts the plan from the aircraft's position.
 Guidance StartPlan(FlightPlan plan, const VehicleState& state);
-
-}  // namespace glidepath::fsw

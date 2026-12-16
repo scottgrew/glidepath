@@ -17,23 +17,20 @@
 #include <cmath>
 #include <numbers>
 
-namespace glidepath::fsw {
-
-namespace {
-
 constexpr double kThrottle = 0.8;  // The last throttle command.
 
-FlightPlan StraightPlan(const Runway& runway) {
+static FlightPlan StraightPlan(const Runway& runway) {
   return {.frame = LocalFrame(runway.threshold),
           .waypoints = {{.position = -5000.0 * RunwayDirection(runway),
                          .altitude_m = 400.0,
                          .calibrated_airspeed_m_s = 40.0}}};
 }
 
-VehicleState StateOnRunway(const Runway& runway, double along_m, double cross_m,
-                           double heading_rad, double ground_speed,
-                           double height_agl, bool main_wow, bool nose_wow,
-                           double climb_rate) {
+static VehicleState StateOnRunway(const Runway& runway, double along_m,
+                                  double cross_m, double heading_rad,
+                                  double ground_speed, double height_agl,
+                                  bool main_wow, bool nose_wow,
+                                  double climb_rate) {
   const GeoPoint geo = RunwayPointAt(runway, along_m, cross_m);
   return VehicleState{
       .time_s = 10.0,
@@ -56,19 +53,17 @@ VehicleState StateOnRunway(const Runway& runway, double along_m, double cross_m,
   };
 }
 
-Landing StartLanding(const Runway& runway, const VehicleState& state) {
+static Landing StartLanding(const Runway& runway, const VehicleState& state) {
   return {.runway = RunwayAxis(runway),
           .guidance = StartPlan(StraightPlan(runway), state)};
 }
 
-Landing LandingAt(const Runway& runway, const VehicleState& state,
-                  LandingPhase phase) {
+static Landing LandingAt(const Runway& runway, const VehicleState& state,
+                         LandingPhase phase) {
   Landing landing = StartLanding(runway, state);
   landing.phase = phase;
   return landing;
 }
-
-}  // namespace
 
 TEST_CASE("UpdateLanding allocates nothing") {
   const Runway runway = TestRunway();
@@ -76,11 +71,11 @@ TEST_CASE("UpdateLanding allocates nothing") {
       StateOnRunway(runway, -3000.0, 0.0, RunwayHeading(runway), 40.0, 200.0,
                     false, false, -2.0);
   Landing landing = StartLanding(runway, state);
-  const std::size_t before = test::AllocationCount();
+  const std::size_t before = AllocationCount();
   for (int i = 0; i < 100; ++i) {
     (void)landing.Update(state, kThrottle);
   }
-  CHECK(test::AllocationCount() == before);
+  CHECK(AllocationCount() == before);
 }
 
 TEST_CASE("kApproach stays in approach above the flare height") {
@@ -314,5 +309,3 @@ TEST_CASE("kStopped holds rollout commands with brakes") {
   CHECK(landing.phase == LandingPhase::kStopped);
   CHECK(out.ground->brakes == kLanding.brakes);
 }
-
-}  // namespace glidepath::fsw

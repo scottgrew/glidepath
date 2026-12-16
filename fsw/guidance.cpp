@@ -12,16 +12,11 @@
 #include <numbers>
 #include <utility>
 
-namespace glidepath::fsw {
-namespace {
-
 // Measured on the KPAO approach scenario: crosses the final approach fix
 // 0.1 m and the threshold 0.2 m off the centerline. A 17 s period kept the
 // aircraft weaving +/-300 m against the autopilot's 5 deg/s bank slew.
 constexpr double kL1PeriodS = 25.0;
 constexpr double kL1Damping = 0.75;
-
-}  // namespace
 
 FlightPlan StraightIn(const RunwayAxis& runway) {
   const auto at = [&](double along_m, double altitude_ft) {
@@ -76,5 +71,3 @@ Targets Guidance::Update(const VehicleState& state) noexcept {
           .lateral_mode = LateralMode::kBank,
           .bank_rad = std::atan(lateral_acceleration / kGravity)};
 }
-
-}  // namespace glidepath::fsw

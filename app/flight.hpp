@@ -1,5 +1,5 @@
 // Named flight scenarios and the loop that flies them: the JSBSim plant at
-// sim::kRateHz and the flight software at fsw::kControlRateHz.
+// kSimRateHz and the flight software at kControlRateHz.
 #pragma once
 #include "fsw/autopilot.hpp"
 #include "fsw/types.hpp"
@@ -12,8 +12,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace glidepath::app {
 
 enum class StateSource : std::uint8_t { kTruth, kEstimate };
 
@@ -31,8 +29,8 @@ struct TargetChange {
 
 struct Scenario {
   std::string name;
-  std::string description;      // One line, shown by --help.
-  sim::InitialCondition start;  // The first targets hold this state.
+  std::string description;  // One line, shown by --help.
+  InitialCondition start;   // The first targets hold this state.
   double duration_s{};
   std::vector<TargetChange> changes;  // Sorted by at_s.
   Mission mission = Mission::kTargets;
@@ -41,19 +39,19 @@ struct Scenario {
 
 // What one flight-software cycle saw and did.
 struct CycleRecord {
-  fsw::VehicleState truth{};
-  std::optional<fsw::VehicleState> estimate;  // Empty until one is valid.
-  fsw::Targets targets;
-  fsw::ActuatorCommands commands{};
+  VehicleState truth{};
+  std::optional<VehicleState> estimate;  // Empty until one is valid.
+  Targets targets;
+  ActuatorCommands commands{};
 };
 
 // Calls visit(group, column prefix, fields, values) for each part of a record:
 // the one list behind the CSV columns and the telemetry messages.
 template <typename Visit>
 void VisitRecord(const CycleRecord& record, const Visit& visit) {
-  visit("state", "", fsw::kStateFields, record.truth);
-  visit("targets", "target_", fsw::kTargetFields, record.targets);
-  visit("commands", "command_", fsw::kCommandFields, record.commands);
+  visit("state", "", kStateFields, record.truth);
+  visit("targets", "target_", kTargetFields, record.targets);
+  visit("commands", "command_", kCommandFields, record.commands);
 }
 
 const std::vector<Scenario>& Scenarios();
@@ -71,9 +69,7 @@ struct FlightOptions {
 // Calls `record` once for the trimmed state (commands = trim) and once after
 // every cycle, so a scenario gives duration_s * kControlRateHz + 1 records;
 // a landing ends one cycle after the aircraft stops.
-// Throws what sim::Plant throws.
+// Throws what Plant throws.
 void Fly(const Scenario& scenario, const std::filesystem::path& jsbsim_root,
          const std::function<void(const CycleRecord&)>& record,
          const FlightOptions& options = {});
-
-}  // namespace glidepath::app

@@ -24,15 +24,6 @@
 #include <string_view>
 #include <utility>
 
-namespace glidepath::app {
-namespace {
-
-using fsw::kDegree;
-using fsw::kFoot;
-using fsw::kKnot;
-using fsw::Targets;
-using fsw::VehicleState;
-
 // Values in pilot units for the plots; everything else in the log is SI.
 // Those with a target are logged beside it.
 struct DisplayField {
@@ -61,7 +52,7 @@ constexpr auto kDisplayFields = std::to_array<DisplayField>({
      .state = &VehicleState::climb_rate_m_s},
 });
 
-double Display(const DisplayField& field, double value) {
+static double Display(const DisplayField& field, double value) {
   const double shown = value / field.unit;
   // Headings read 0 to 360, like a compass card.
   return field.state == &VehicleState::heading_rad
@@ -73,7 +64,7 @@ double Display(const DisplayField& field, double value) {
 // record, so the two cannot disagree.
 enum class Form : std::uint8_t { kSchema, kMessage };
 
-void AppendJson(std::string& out, Form form, const CycleRecord& record) {
+static void AppendJson(std::string& out, Form form, const CycleRecord& record) {
   const bool schema = form == Form::kSchema;
   const std::string_view open =
       schema ? R"({"type":"object","properties":{)" : "{";
@@ -116,7 +107,7 @@ void AppendJson(std::string& out, Form form, const CycleRecord& record) {
   out += close;
 }
 
-void Check(foxglove::FoxgloveError error, std::string_view action) {
+static void Check(foxglove::FoxgloveError error, std::string_view action) {
   if (error != foxglove::FoxgloveError::Ok) {
     throw std::runtime_error(
         std::format("{}: {}", action, foxglove::strerror(error)));
@@ -124,14 +115,15 @@ void Check(foxglove::FoxgloveError error, std::string_view action) {
 }
 
 template <typename Value>
-Value Unwrap(foxglove::FoxgloveResult<Value> result, std::string_view action) {
+static Value Unwrap(foxglove::FoxgloveResult<Value> result,
+                    std::string_view action) {
   if (!result.has_value()) {
     Check(result.error(), action);
   }
   return std::move(result.value());
 }
 
-foxglove::RawChannel OpenFlightChannel() {
+static foxglove::RawChannel OpenFlightChannel() {
   std::string text;
   AppendJson(text, Form::kSchema, {});
   const auto bytes = std::as_bytes(std::span(text));
@@ -143,8 +135,6 @@ foxglove::RawChannel OpenFlightChannel() {
                                                     .data_len = bytes.size()}),
       "cannot create /flight");
 }
-
-}  // namespace
 
 Telemetry::Telemetry(const TelemetryOptions& options)
     : flight_(OpenFlightChannel()),
@@ -194,5 +184,3 @@ void Telemetry::close() {
   writer_.reset();
   server_.reset();
 }
-
-}  // namespace glidepath::app

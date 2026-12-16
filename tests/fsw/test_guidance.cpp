@@ -13,10 +13,6 @@
 #include <Eigen/Core>
 #include <cmath>
 
-namespace glidepath::fsw {
-
-namespace {
-
 // FAA runway ends for KPAO 13/31 (AirNav, effective 29 October 2026).
 constexpr GeoPoint kThreshold31{
     .latitude_rad = (37.0 + 27.509528 / 60) * test::kDegree,
@@ -28,7 +24,7 @@ constexpr GeoPoint kThreshold13{
 // A state at local point `p` (from kThreshold31) flying `course` at 40 m/s.
 // The inverse map uses rounded Earth radii, independent of the fsw code;
 // tests only compare points mapped the same way.
-VehicleState At(const Eigen::Vector2d& p, double course_rad) {
+static VehicleState At(const Eigen::Vector2d& p, double course_rad) {
   constexpr double kNorthRadius = 6359000.0;  // Meridian radius near 37.5 N.
   constexpr double kEastRadius = 6386000.0;   // Prime-vertical radius there.
   const double lat = kThreshold31.latitude_rad + p.x() / kNorthRadius;
@@ -51,13 +47,13 @@ VehicleState At(const Eigen::Vector2d& p, double course_rad) {
                       .east_velocity_m_s = 40.0 * std::sin(course_rad)};
 }
 
-Eigen::Vector2d LocalAt(const Eigen::Vector2d& p) {
+static Eigen::Vector2d LocalAt(const Eigen::Vector2d& p) {
   return LocalFrame(kThreshold31).ToLocal(PositionOf(At(p, 0.0)));
 }
 
 // Two legs due north: start, then (5000, 0) at 300 m and 40 m/s, then
 // (10000, 0) at 400 m and 45 m/s, in local metres.
-Guidance StartNorth() {
+static Guidance StartNorth() {
   return StartPlan({.frame = LocalFrame(kThreshold31),
                     .waypoints = {{.position = LocalAt({5000.0, 0.0}),
                                    .altitude_m = 300.0,
@@ -67,8 +63,6 @@ Guidance StartNorth() {
                                    .calibrated_airspeed_m_s = 45.0}}},
                    At({0.0, 0.0}, 0.0));
 }
-
-}  // namespace
 
 TEST_CASE("the local frame reproduces KPAO's surveyed runway") {
   const LocalFrame frame(kThreshold31);
@@ -134,4 +128,3 @@ TEST_CASE(
   CHECK(t.bank_rad > 1.0 * test::kDegree);
   CHECK(t.altitude_m == 400.0);
 }
-}  // namespace glidepath::fsw

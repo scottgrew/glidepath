@@ -14,10 +14,6 @@
 #include <limits>
 #include <numbers>
 
-namespace glidepath::fsw {
-
-namespace {
-
 constexpr double kSurfaceStep = 1.0 / kControlRateHz;  // 1 per second.
 
 // Trim measured for the c172p at 4000 ft, 100 kt, heading east.
@@ -46,8 +42,6 @@ constexpr VehicleState kLevel{.time_s = 0.0,
 constexpr Targets kOnTarget{.altitude_m = 1219.2,
                             .heading_rad = 90.0 * test::kDegree,
                             .calibrated_airspeed_m_s = 51.4444};
-
-}  // namespace
 
 TEST_CASE("on target at trim the autopilot returns the trim commands") {
   Autopilot autopilot{.trim = kTrim};
@@ -356,4 +350,3 @@ TEST_CASE("kAirspeed leaves the climb-rate loop's memory untouched") {
   CHECK(autopilot.climb_rate_command_m_s == 0.5);
   CHECK(autopilot.airspeed_pitch_integral_rad > 0.0);
 }
-}  // namespace glidepath::fsw

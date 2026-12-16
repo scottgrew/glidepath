@@ -9,18 +9,13 @@
 #include <cmath>
 #include <optional>
 
-namespace glidepath::fsw {
-namespace {
-
 constexpr double kAccelPull = 0.1;   // 1/s, toward the gravity direction.
 constexpr double kMagPull = 0.1;     // 1/s, toward the magnetic heading.
 constexpr double kBiasGain = 0.002;  // 1/s^2, gyro bias integral.
 
-bool WithinG(double force_m_s2, double min_g, double max_g) noexcept {
+static bool WithinG(double force_m_s2, double min_g, double max_g) noexcept {
   return force_m_s2 >= min_g * kGravity && force_m_s2 <= max_g * kGravity;
 }
-
-}  // namespace
 
 Eigen::Quaterniond FromEuler(const EulerAngles& angles) noexcept {
   return Eigen::AngleAxisd(angles.heading_rad, Eigen::Vector3d::UnitZ()) *
@@ -81,5 +76,3 @@ void AttitudeFilter::Update(const ImuSample& imu,
         (attitude * Eigen::AngleAxisd(angle, rotation / angle)).normalized();
   }
 }
-
-}  // namespace glidepath::fsw

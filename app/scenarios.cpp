@@ -10,23 +10,15 @@
 #include <string_view>
 #include <vector>
 
-namespace glidepath::app {
-namespace {
-
-using fsw::kDegree;
-using fsw::kFoot;
-using fsw::kKnot;
-
-std::vector<Scenario> MakeScenarios() {
+static std::vector<Scenario> MakeScenarios() {
   // Level cruise at 4000 ft and 100 kt heading east, over the San Francisco
   // peninsula (FlightGear's default scenery).
-  const sim::InitialCondition cruise{
-      .position = {.latitude_rad = 37.4 * kDegree,
-                   .longitude_rad = -122.0 * kDegree},
-      .altitude_m = 4000.0 * kFoot,
-      .calibrated_airspeed_m_s = 100.0 * kKnot,
-      .heading_rad = 90.0 * kDegree};
-  const fsw::RunwayAxis runway(fsw::kPaloAlto31);
+  const InitialCondition cruise{.position = {.latitude_rad = 37.4 * kDegree,
+                                             .longitude_rad = -122.0 * kDegree},
+                                .altitude_m = 4000.0 * kFoot,
+                                .calibrated_airspeed_m_s = 100.0 * kKnot,
+                                .heading_rad = 90.0 * kDegree};
+  const RunwayAxis runway(kPaloAlto31);
 
   std::vector<Scenario> scenarios{
       {.name = "hold",
@@ -71,8 +63,8 @@ std::vector<Scenario> MakeScenarios() {
   Scenario autoland{
       .name = "autoland",
       .description = "Lands on Palo Alto runway 31 from the final approach fix",
-      .start = {.position = runway.frame.ToGeo(-4.0 * fsw::kNauticalMile *
-                                               runway.direction),
+      .start = {.position =
+                    runway.frame.ToGeo(-4.0 * kNauticalMile * runway.direction),
                 .altitude_m = 1300.0 * kFoot,
                 .calibrated_airspeed_m_s = 80.0 * kKnot,
                 .heading_rad = runway.heading_rad,
@@ -98,7 +90,7 @@ std::vector<Scenario> MakeScenarios() {
       {.name = "takeoff",
        .description =
            "Takes off from Palo Alto runway 31 and climbs to 1000 ft",
-       .start = {.position = fsw::kPaloAlto31.threshold,
+       .start = {.position = kPaloAlto31.threshold,
                  .altitude_m = runway.elevation_m,
                  .heading_rad = runway.heading_rad,
                  .terrain_elevation_m = runway.elevation_m,
@@ -107,8 +99,6 @@ std::vector<Scenario> MakeScenarios() {
        .mission = Mission::kTakeOff});
   return scenarios;
 }
-
-}  // namespace
 
 const std::vector<Scenario>& Scenarios() {
   static const std::vector<Scenario> kScenarios = MakeScenarios();
@@ -119,5 +109,3 @@ const Scenario* FindScenario(std::string_view name) {
   const auto it = std::ranges::find(Scenarios(), name, &Scenario::name);
   return it == Scenarios().end() ? nullptr : &*it;
 }
-
-}  // namespace glidepath::app

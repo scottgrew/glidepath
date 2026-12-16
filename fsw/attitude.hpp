@@ -9,8 +9,6 @@
 #include <Eigen/Geometry>
 #include <optional>
 
-namespace glidepath::fsw {
-
 struct EulerAngles {
   double roll_rad;
   double pitch_rad;
@@ -36,5 +34,3 @@ struct AttitudeFilter {
 // is outside 0.5 g to 1.5 g.
 std::optional<AttitudeFilter> StartAttitude(
     const ImuSample& imu, const Eigen::Vector3d& mag) noexcept;
-
-}  // namespace glidepath::fsw

@@ -6,8 +6,6 @@
 #include <Eigen/Core>
 #include <cmath>
 
-namespace glidepath::fsw {
-
 struct GeoPoint {
   double latitude_rad;  // Geodetic.
   double longitude_rad;
@@ -54,5 +52,3 @@ inline double Cross(const Eigen::Vector2d& a,
                     const Eigen::Vector2d& b) noexcept {
   return a.x() * b.y() - a.y() * b.x();
 }
-
-}  // namespace glidepath::fsw

@@ -14,37 +14,36 @@
 #include <numbers>
 #include <optional>
 
-namespace glidepath::fsw {
-namespace {
-
-bool Finite(double value) noexcept {
+static bool Finite(double value) noexcept {
   return std::isfinite(value);
 }
-bool Finite(const Eigen::Vector3d& value) noexcept {
+static bool Finite(const Eigen::Vector3d& value) noexcept {
   return value.allFinite();
 }
-bool Finite(const ImuSample& imu) noexcept {
+static bool Finite(const ImuSample& imu) noexcept {
   return Finite(imu.gyro_rad_s) && Finite(imu.accel_m_s2);
 }
-bool Finite(const GnssSample& gnss) noexcept {
+static bool Finite(const GnssSample& gnss) noexcept {
   return Finite(gnss.position.latitude_rad) &&
          Finite(gnss.position.longitude_rad) && Finite(gnss.velocity_ned_m_s);
 }
 
 // The sample, or empty when it holds a value that is not finite.
 template <typename Sample>
-std::optional<Sample> Usable(const std::optional<Sample>& sample) noexcept {
+static std::optional<Sample> Usable(
+    const std::optional<Sample>& sample) noexcept {
   return sample && Finite(*sample) ? sample : std::nullopt;
 }
 
-Measurement BaroAltitude(double pressure_pa) noexcept {
+static Measurement BaroAltitude(double pressure_pa) noexcept {
   const double altitude_m = IsaAltitudeM(pressure_pa);
   return {.value = altitude_m,
           .sigma = kSensors.baro_pa /
                    (IsaDensityKgM3(pressure_pa, altitude_m) * kGravity)};
 }
 
-std::optional<Estimator::Filters> Start(const SensorFrame& frame) noexcept {
+static std::optional<Estimator::Filters> Start(
+    const SensorFrame& frame) noexcept {
   if (!frame.imu || !frame.mag_nt || !frame.gnss || !frame.baro_pa) {
     return std::nullopt;
   }
@@ -60,8 +59,6 @@ std::optional<Estimator::Filters> Start(const SensorFrame& frame) noexcept {
       .fix_time_s = frame.time_s,
       .fix_velocity_ned_m_s = frame.gnss->velocity_ned_m_s};
 }
-
-}  // namespace
 
 void Estimator::Filters::Step(const SensorFrame& frame, const ImuSample& imu,
                               double terrain_m) noexcept {
@@ -158,5 +155,3 @@ std::optional<VehicleState> Estimator::Update(
       .main_gear_on_ground = frame.main_gear_on_ground,
       .nose_gear_on_ground = frame.nose_gear_on_ground};
 }
-
-}  // namespace glidepath::fsw

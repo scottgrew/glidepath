@@ -17,13 +17,9 @@
 #include <string_view>
 #include <vector>
 
-namespace glidepath::app {
+constexpr double kExpectedRateHz = 40.0;
 
-namespace {
-
-constexpr double kControlRateHz = 40.0;
-
-std::vector<CycleRecord> Run(const Scenario& scenario) {
+static std::vector<CycleRecord> Run(const Scenario& scenario) {
   std::vector<CycleRecord> records;
   Fly(scenario, test::kJsbsimRoot,
       [&](const CycleRecord& record) { records.push_back(record); });
@@ -32,11 +28,10 @@ std::vector<CycleRecord> Run(const Scenario& scenario) {
 
 // The targets in force after every change, folded from the scenario table
 // here rather than read back from the runner's records.
-glidepath::fsw::Targets ExpectedFinalTargets(const Scenario& scenario) {
-  glidepath::fsw::Targets t{
-      .altitude_m = scenario.start.altitude_m,
-      .heading_rad = scenario.start.heading_rad,
-      .calibrated_airspeed_m_s = scenario.start.calibrated_airspeed_m_s};
+static Targets ExpectedFinalTargets(const Scenario& scenario) {
+  Targets t{.altitude_m = scenario.start.altitude_m,
+            .heading_rad = scenario.start.heading_rad,
+            .calibrated_airspeed_m_s = scenario.start.calibrated_airspeed_m_s};
   for (const auto& change : scenario.changes) {
     t.altitude_m = change.altitude_m.value_or(t.altitude_m);
     t.heading_rad = change.heading_rad.value_or(t.heading_rad);
@@ -46,11 +41,9 @@ glidepath::fsw::Targets ExpectedFinalTargets(const Scenario& scenario) {
   return t;
 }
 
-bool Finite(const CycleRecord& r) {
-  return glidepath::fsw::AllFinite(glidepath::fsw::kStateFields, r.truth);
+static bool Finite(const CycleRecord& r) {
+  return AllFinite(kStateFields, r.truth);
 }
-
-}  // namespace
 
 TEST_CASE("scenario names are unique and lookups work") {
   std::set<std::string_view> names;
@@ -73,7 +66,7 @@ TEST_CASE("every scenario flies to the end on its final targets") {
     const std::vector<CycleRecord> records = Run(scenario);
     REQUIRE(records.size() ==
             static_cast<std::size_t>(
-                std::llround(scenario.duration_s * kControlRateHz) + 1));
+                std::llround(scenario.duration_s * kExpectedRateHz) + 1));
     double max_bank = 0.0;
     double min_airspeed = 1e9;
     for (const CycleRecord& r : records) {
@@ -82,7 +75,7 @@ TEST_CASE("every scenario flies to the end on its final targets") {
       min_airspeed = std::min(min_airspeed, r.truth.calibrated_airspeed_m_s);
     }
     const CycleRecord& last = records.back();
-    const glidepath::fsw::Targets expected = ExpectedFinalTargets(scenario);
+    const Targets expected = ExpectedFinalTargets(scenario);
     CHECK(std::abs(last.truth.time_s - scenario.duration_s) < 1e-6);
     CHECK(std::abs(last.truth.altitude_m - expected.altitude_m) <
           15.0 * test::kFoot);
@@ -107,7 +100,7 @@ TEST_CASE("a target change takes effect in the cycle that starts at its time") {
     if (std::abs(r.truth.time_s - at) < 1e-6) {
       CHECK(r.targets.altitude_m == climb->start.altitude_m);
     }
-    if (std::abs(r.truth.time_s - (at + 1.0 / kControlRateHz)) < 1e-6) {
+    if (std::abs(r.truth.time_s - (at + 1.0 / kExpectedRateHz)) < 1e-6) {
       CHECK(r.targets.altitude_m == *climb->changes.front().altitude_m);
     }
   }
@@ -136,4 +129,3 @@ TEST_CASE("changes that share a time all apply in the same cycle") {
   CHECK(records[41].targets.altitude_m == 1300.0);
   CHECK(records[41].targets.heading_rad == 2.0);
 }
-}  // namespace glidepath::app

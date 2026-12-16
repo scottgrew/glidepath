@@ -21,10 +21,6 @@
 #include <thread>
 #include <utility>
 
-namespace {
-
-using glidepath::app::CycleRecord;
-
 constexpr std::string_view kUsagePrefix =
     R"(usage: glidepath [--scenario NAME] [--out PATH] [--jsbsim-root PATH]
        [--live] [--record PATH] [--flightgear]
@@ -66,7 +62,7 @@ struct UsageError : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
-Options Parse(std::span<char* const> args) {
+static Options Parse(std::span<char* const> args) {
   Options options;
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string_view flag = args[i];
@@ -88,9 +84,9 @@ Options Parse(std::span<char* const> args) {
   return options;
 }
 
-void WriteUsage(std::ostream& out) {
+static void WriteUsage(std::ostream& out) {
   out << kUsagePrefix;
-  for (const glidepath::app::Scenario& scenario : glidepath::app::Scenarios()) {
+  for (const Scenario& scenario : Scenarios()) {
     out << std::format("  {:<7} {}\n", scenario.name, scenario.description);
   }
 }
@@ -148,15 +144,14 @@ class CsvLog {
   std::string line_;  // Reused by every row.
 };
 
-void Run(const Options& options) {
-  const glidepath::app::Scenario* const scenario =
-      glidepath::app::FindScenario(options.scenario);
+static void Run(const Options& options) {
+  const Scenario* const scenario = FindScenario(options.scenario);
   if (scenario == nullptr) {
     throw UsageError(std::format("unknown scenario '{}'", options.scenario));
   }
-  std::optional<glidepath::app::Telemetry> telemetry;
+  std::optional<Telemetry> telemetry;
   if (options.live || !options.record.empty()) {
-    telemetry.emplace(glidepath::app::TelemetryOptions{
+    telemetry.emplace(TelemetryOptions{
         .live_port = options.live ? kLivePort : std::uint16_t{0},
         .recording = options.record});
   }
@@ -164,8 +159,7 @@ void Run(const Options& options) {
   CsvLog log(options.out);
   const bool pace = options.live || options.flightgear;
   const auto wall_start = std::chrono::steady_clock::now();
-  glidepath::app::Fly(
-      *scenario, options.jsbsim_root,
+  Fly(*scenario, options.jsbsim_root,
       [&](const CycleRecord& record) {
         if (telemetry) telemetry->publish(record);
         if (pace) {
@@ -178,8 +172,6 @@ void Run(const Options& options) {
   if (telemetry) telemetry->close();
   log.Close();
 }
-
-}  // namespace
 
 int main(int argc, char* argv[]) {
   try {

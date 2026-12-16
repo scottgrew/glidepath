@@ -9,8 +9,6 @@
 #include <Eigen/Core>
 #include <cmath>
 
-namespace glidepath::fsw {
-
 inline Runway TestRunway() noexcept {
   return {.threshold = {.latitude_rad = 37.0 * test::kDegree,
                         .longitude_rad = -122.0 * test::kDegree},
@@ -36,5 +34,3 @@ inline GeoPoint RunwayPointAt(const Runway& runway, double along_m,
   return LocalFrame(runway.threshold)
       .ToGeo(along_m * u + cross_m * Eigen::Vector2d(-u.y(), u.x()));
 }
-
-}  // namespace glidepath::fsw

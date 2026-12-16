@@ -2,8 +2,6 @@
 #pragma once
 #include <cmath>
 
-namespace glidepath::fsw {
-
 inline constexpr double kSeaLevelDensityKgM3 = 1.225;
 inline constexpr double kSeaLevelPressurePa = 101325.0;
 inline constexpr double kSeaLevelTemperatureK = 288.15;
@@ -32,5 +30,3 @@ inline double IsaDensityKgM3(double pressure_pa, double altitude_m) noexcept {
   constexpr double kGasConstant = 287.05287;
   return pressure_pa / (kGasConstant * IsaTemperatureK(altitude_m));
 }
-
-}  // namespace glidepath::fsw

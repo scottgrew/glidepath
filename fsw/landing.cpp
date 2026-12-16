@@ -9,11 +9,8 @@
 #include <algorithm>
 #include <cmath>
 
-namespace glidepath::fsw {
-namespace {
-
-void Decrab(const RunwayAxis& runway, const RunwayPoint& at,
-            const Eigen::Vector2d& velocity, Targets& targets) noexcept {
+static void Decrab(const RunwayAxis& runway, const RunwayPoint& at,
+                   const Eigen::Vector2d& velocity, Targets& targets) noexcept {
   const DecrabGains& gains = kLanding.decrab;
   const double drift_right = Cross(runway.direction, velocity);
   targets.lateral_mode = LateralMode::kBank;
@@ -23,8 +20,6 @@ void Decrab(const RunwayAxis& runway, const RunwayPoint& at,
   targets.yaw_mode = YawMode::kHeading;
   targets.yaw_heading_rad = runway.heading_rad;
 }
-
-}  // namespace
 
 Step Landing::Update(const VehicleState& state, double throttle) noexcept {
   const double h_main = state.height_above_ground_m - kMainGearHeightM;
@@ -89,5 +84,3 @@ Step Landing::Update(const VehicleState& state, double throttle) noexcept {
   }
   return {.targets = targets};
 }
-
-}  // namespace glidepath::fsw

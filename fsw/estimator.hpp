@@ -9,8 +9,6 @@
 #include <Eigen/Core>
 #include <optional>
 
-namespace glidepath::fsw {
-
 // A longer gap between frames restarts the filters.
 inline constexpr double kMaxPredictGapS = 0.5;
 
@@ -39,5 +37,3 @@ struct Estimator {
   std::optional<Filters> filters;
   std::optional<double> airspeed_m_s;  // From the last pitot sample.
 };
-
-}  // namespace glidepath::fsw

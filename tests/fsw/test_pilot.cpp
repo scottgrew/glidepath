@@ -12,15 +12,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-namespace glidepath::fsw {
-
-namespace {
-
 constexpr Trim kTrim{.commands = {.throttle = 0.7},
                      .pitch_rad = 0.0,
                      .calibrated_airspeed_m_s = 40.0};
 
-VehicleState OnRunway(const double airspeed_m_s) {
+static VehicleState OnRunway(const double airspeed_m_s) {
   const Runway runway = TestRunway();
   return {.latitude_rad = runway.threshold.latitude_rad,
           .longitude_rad = runway.threshold.longitude_rad,
@@ -32,11 +28,9 @@ VehicleState OnRunway(const double airspeed_m_s) {
           .nose_gear_on_ground = true};
 }
 
-Guidance RunwayGuidance(const VehicleState& state) {
+static Guidance RunwayGuidance(const VehicleState& state) {
   return StartPlan(StraightIn(RunwayAxis(TestRunway())), state);
 }
-
-}  // namespace
 
 TEST_CASE("pilot: without a mode the autopilot flies the set targets") {
   const VehicleState state = OnRunway(40.0);
@@ -87,5 +81,3 @@ TEST_CASE("pilot: the nosewheel keeps the rudder while rotating") {
   CHECK(out.rudder != pilot.autopilot.last_commands.rudder);
   CHECK(out.throttle == 1.0);
 }
-
-}  // namespace glidepath::fsw

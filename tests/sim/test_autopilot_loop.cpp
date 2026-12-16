@@ -15,10 +15,6 @@
 #include <functional>
 #include <numbers>
 
-namespace glidepath::sim {
-
-namespace {
-
 constexpr int kStepsPerCycle = 3;  // 120 Hz plant, 40 Hz flight software.
 
 constexpr InitialCondition kCruise{
@@ -27,41 +23,38 @@ constexpr InitialCondition kCruise{
     .altitude_m = 4000.0 * test::kFoot,
     .calibrated_airspeed_m_s = 100.0 * test::kKnot,
     .heading_rad = 90.0 * test::kDegree};
-constexpr fsw::Targets kCruiseTargets{
+constexpr Targets kCruiseTargets{
     .altitude_m = kCruise.altitude_m,
     .heading_rad = kCruise.heading_rad,
     .calibrated_airspeed_m_s = kCruise.calibrated_airspeed_m_s};
 
 // Signed difference a - b folded into (-pi, pi].
-double AngleDiff(double a, double b) {
+static double AngleDiff(double a, double b) {
   return std::remainder(a - b, 2.0 * std::numbers::pi);
 }
 
 // Trims at `start`, engages the autopilot on `targets` and flies for
 // `seconds`, calling `observe` with the true state after every cycle.
-void Fly(const InitialCondition& start, const fsw::Targets& targets,
-         double seconds,
-         const std::function<void(const fsw::VehicleState&)>& observe) {
+static void Fly(const InitialCondition& start, const Targets& targets,
+                double seconds,
+                const std::function<void(const VehicleState&)>& observe) {
   Plant plant(test::kJsbsimRoot, start);
-  fsw::Autopilot autopilot{.trim = {.commands = plant.trim_commands(),
-                                    .pitch_rad = plant.truth().pitch_rad,
-                                    .calibrated_airspeed_m_s =
-                                        plant.truth().calibrated_airspeed_m_s}};
-  const long cycles = std::lround(seconds * fsw::kControlRateHz);
+  Autopilot autopilot{.trim = {.commands = plant.trim_commands(),
+                               .pitch_rad = plant.truth().pitch_rad,
+                               .calibrated_airspeed_m_s =
+                                   plant.truth().calibrated_airspeed_m_s}};
+  const long cycles = std::lround(seconds * kControlRateHz);
   for (long c = 0; c < cycles; ++c) {
-    const fsw::ActuatorCommands commands =
-        autopilot.Update(targets, plant.truth());
+    const ActuatorCommands commands = autopilot.Update(targets, plant.truth());
     for (int s = 0; s < kStepsPerCycle; ++s) plant.step(commands);
     observe(plant.truth());
   }
 }
 
-}  // namespace
-
 TEST_CASE("on target the autopilot holds cruise for 120 s") {
   double max_altitude_error = 0.0;
   double max_bank = 0.0;
-  Fly(kCruise, kCruiseTargets, 120.0, [&](const fsw::VehicleState& s) {
+  Fly(kCruise, kCruiseTargets, 120.0, [&](const VehicleState& s) {
     max_altitude_error = std::max(max_altitude_error,
                                   std::abs(s.altitude_m - kCruise.altitude_m));
     max_bank = std::max(max_bank, std::abs(s.roll_rad));
@@ -71,12 +64,12 @@ TEST_CASE("on target the autopilot holds cruise for 120 s") {
 }
 
 TEST_CASE("climb 500 ft settles inside 15 ft within 60 s") {
-  fsw::Targets targets = kCruiseTargets;
+  Targets targets = kCruiseTargets;
   targets.altitude_m = 4500.0 * test::kFoot;
   double overshoot = -1e9;
   double last_outside = 0.0;
   double max_airspeed_error = 0.0;
-  Fly(kCruise, targets, 120.0, [&](const fsw::VehicleState& s) {
+  Fly(kCruise, targets, 120.0, [&](const VehicleState& s) {
     overshoot = std::max(overshoot, s.altitude_m - targets.altitude_m);
     if (std::abs(s.altitude_m - targets.altitude_m) > 15.0 * test::kFoot) {
       last_outside = s.time_s;
@@ -91,12 +84,12 @@ TEST_CASE("climb 500 ft settles inside 15 ft within 60 s") {
 }
 
 TEST_CASE("turn 90 deg settles inside 2 deg within 40 s, bank under 30") {
-  fsw::Targets targets = kCruiseTargets;
+  Targets targets = kCruiseTargets;
   targets.heading_rad = 180.0 * test::kDegree;
   double last_outside = 0.0;
   double max_bank = 0.0;
   double max_altitude_error = 0.0;
-  Fly(kCruise, targets, 120.0, [&](const fsw::VehicleState& s) {
+  Fly(kCruise, targets, 120.0, [&](const VehicleState& s) {
     if (std::abs(AngleDiff(s.heading_rad, targets.heading_rad)) >
         2.0 * test::kDegree) {
       last_outside = s.time_s;
@@ -111,11 +104,11 @@ TEST_CASE("turn 90 deg settles inside 2 deg within 40 s, bank under 30") {
 }
 
 TEST_CASE("slow 10 kt settles inside 2 kt within 30 s, altitude held") {
-  fsw::Targets targets = kCruiseTargets;
+  Targets targets = kCruiseTargets;
   targets.calibrated_airspeed_m_s = 90.0 * test::kKnot;
   double last_outside = 0.0;
   double max_altitude_error = 0.0;
-  Fly(kCruise, targets, 120.0, [&](const fsw::VehicleState& s) {
+  Fly(kCruise, targets, 120.0, [&](const VehicleState& s) {
     if (std::abs(s.calibrated_airspeed_m_s - targets.calibrated_airspeed_m_s) >
         2.0 * test::kKnot) {
       last_outside = s.time_s;
@@ -130,11 +123,11 @@ TEST_CASE("slow 10 kt settles inside 2 kt within 30 s, altitude held") {
 TEST_CASE("a turn across north takes the short way") {
   InitialCondition start = kCruise;
   start.heading_rad = 350.0 * test::kDegree;
-  fsw::Targets targets = kCruiseTargets;
+  Targets targets = kCruiseTargets;
   targets.heading_rad = 10.0 * test::kDegree;
   double min_roll = 0.0;
   double final_error = 0.0;
-  Fly(start, targets, 60.0, [&](const fsw::VehicleState& s) {
+  Fly(start, targets, 60.0, [&](const VehicleState& s) {
     min_roll = std::min(min_roll, s.roll_rad);
     final_error = AngleDiff(s.heading_rad, targets.heading_rad);
   });
@@ -142,4 +135,3 @@ TEST_CASE("a turn across north takes the short way") {
         -2.0 * test::kDegree);  // measured 0.00 deg: never banks left
   CHECK(std::abs(final_error) < 2.0 * test::kDegree);  // measured 0.02 deg
 }
-}  // namespace glidepath::sim

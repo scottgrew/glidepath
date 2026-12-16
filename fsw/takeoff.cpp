@@ -6,8 +6,6 @@
 
 #include <algorithm>
 
-namespace glidepath::fsw {
-
 Step Takeoff::Update(const VehicleState& state) noexcept {
   const double height = state.height_above_ground_m;
   if (phase == TakeoffPhase::kRoll &&
@@ -55,5 +53,3 @@ Step Takeoff::Update(const VehicleState& state) noexcept {
   }
   return {.targets = targets};
 }
-
-}  // namespace glidepath::fsw

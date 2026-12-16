@@ -15,8 +15,6 @@
 #include <optional>
 #include <string>
 
-namespace glidepath::app {
-
 struct TelemetryOptions {
   std::uint16_t live_port = 0;      // 0: no live server.
   std::filesystem::path recording;  // Empty: no MCAP file.
@@ -42,5 +40,3 @@ class Telemetry {
   std::string json_;        // Reused by every message.
   std::uint64_t start_ns_;  // Wall clock at construction, ns since epoch.
 };
-
-}  // namespace glidepath::app

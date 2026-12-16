@@ -8,8 +8,6 @@
 
 #include <cstdint>
 
-namespace glidepath::fsw {
-
 enum class LandingPhase : std::uint8_t {
   kApproach,
   kFlare,
@@ -62,5 +60,3 @@ struct Landing {
   double flare_entry_height_m = 0.0;  // Main gear above the runway.
   double flare_entry_pitch_rad = 0.0;
 };
-
-}  // namespace glidepath::fsw
