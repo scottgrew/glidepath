@@ -55,9 +55,14 @@ add_library(mcap_headers INTERFACE)
 target_include_directories(mcap_headers SYSTEM INTERFACE
                             ${mcap_SOURCE_DIR}/cpp/mcap/include)
 
+if(APPLE)
+  set(FOXGLOVE_TARGET x86_64-apple-darwin)
+else()
+  set(FOXGLOVE_TARGET x86_64-unknown-linux-gnu)
+endif()
 FetchContent_Declare(
   foxglove_sdk
-  URL "https://github.com/foxglove/foxglove-sdk/releases/download/sdk/v0.27.0/foxglove-v0.27.0-cpp-x86_64-apple-darwin.zip"
+  URL "https://github.com/foxglove/foxglove-sdk/releases/download/sdk/v0.27.0/foxglove-v0.27.0-cpp-${FOXGLOVE_TARGET}.zip"
   SOURCE_SUBDIR do-not-add)
 FetchContent_MakeAvailable(foxglove_sdk)
 list(APPEND CMAKE_PREFIX_PATH "${foxglove_sdk_SOURCE_DIR}")
@@ -70,20 +75,24 @@ endif()
 
 find_library(ZSTD_LIBRARY NAMES zstd PATHS /usr/local/lib REQUIRED)
 find_library(LZ4_LIBRARY NAMES lz4 PATHS /usr/local/lib REQUIRED)
-target_link_libraries(foxglove_cpp PUBLIC
-                      ${ZSTD_LIBRARY}
-                      ${LZ4_LIBRARY}
-                      "-framework IOKit"
-                      "-framework CoreFoundation"
-                      "-framework Security"
-                      "-framework SystemConfiguration")
+target_link_libraries(foxglove_cpp PUBLIC ${ZSTD_LIBRARY} ${LZ4_LIBRARY})
+if(APPLE)
+  target_link_libraries(foxglove_cpp PUBLIC
+                        "-framework IOKit"
+                        "-framework CoreFoundation"
+                        "-framework Security"
+                        "-framework SystemConfiguration")
+else()
+  target_link_libraries(foxglove_cpp PUBLIC pthread dl m)
+endif()
 
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
 
 add_library(glidepath_warnings INTERFACE)
 target_compile_options(
   glidepath_warnings
-  INTERFACE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow)
+  INTERFACE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow
+            -Wno-missing-field-initializers)
 
 add_library(glidepath_fsw STATIC fsw/atmosphere.cpp fsw/attitude.cpp
                                             fsw/autopilot.cpp
