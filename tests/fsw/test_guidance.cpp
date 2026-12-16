@@ -10,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <Eigen/Core>
 #include <cmath>
 
 namespace glidepath::fsw {
@@ -27,13 +28,13 @@ constexpr GeoPoint kThreshold13{
 // A state at local point `p` (from kThreshold31) flying `course` at 40 m/s.
 // The inverse map uses rounded Earth radii, independent of the fsw code;
 // tests only compare points mapped the same way.
-VehicleState At(LocalPoint p, double course_rad) {
+VehicleState At(const Eigen::Vector2d& p, double course_rad) {
   constexpr double kNorthRadius = 6359000.0;  // Meridian radius near 37.5 N.
   constexpr double kEastRadius = 6386000.0;   // Prime-vertical radius there.
-  const double lat = kThreshold31.latitude_rad + p.north_m / kNorthRadius;
+  const double lat = kThreshold31.latitude_rad + p.x() / kNorthRadius;
   const double lon =
       kThreshold31.longitude_rad +
-      p.east_m / (kEastRadius * std::cos(kThreshold31.latitude_rad));
+      p.y() / (kEastRadius * std::cos(kThreshold31.latitude_rad));
   return VehicleState{.time_s = 0.0,
                       .latitude_rad = lat,
                       .longitude_rad = lon,
@@ -50,49 +51,39 @@ VehicleState At(LocalPoint p, double course_rad) {
                       .east_velocity_m_s = 40.0 * std::sin(course_rad)};
 }
 
-GeoPoint GeoAt(LocalPoint p) {
-  const VehicleState s = At(p, 0.0);
-  return {.latitude_rad = s.latitude_rad, .longitude_rad = s.longitude_rad};
+Eigen::Vector2d LocalAt(const Eigen::Vector2d& p) {
+  return LocalFrame(kThreshold31).ToLocal(PositionOf(At(p, 0.0)));
 }
 
 // Two legs due north: start, then (5000, 0) at 300 m and 40 m/s, then
 // (10000, 0) at 400 m and 45 m/s, in local metres.
-FlightPlan NorthPlan() {
-  FlightPlan plan{};
-  plan.origin = kThreshold31;
-  plan.waypoints[0] =
-      Waypoint{.position = GeoAt({.north_m = 5000.0, .east_m = 0.0}),
-               .altitude_m = 300.0,
-               .calibrated_airspeed_m_s = 40.0};
-  plan.waypoints[1] =
-      Waypoint{.position = GeoAt({.north_m = 10000.0, .east_m = 0.0}),
-               .altitude_m = 400.0,
-               .calibrated_airspeed_m_s = 45.0};
-  plan.count = 2;
-  return plan;
+Guidance StartNorth() {
+  return StartPlan({.frame = LocalFrame(kThreshold31),
+                    .waypoints = {{.position = LocalAt({5000.0, 0.0}),
+                                   .altitude_m = 300.0,
+                                   .calibrated_airspeed_m_s = 40.0},
+                                  {.position = LocalAt({10000.0, 0.0}),
+                                   .altitude_m = 400.0,
+                                   .calibrated_airspeed_m_s = 45.0}}},
+                   At({0.0, 0.0}, 0.0));
 }
 
 }  // namespace
 
 TEST_CASE("the local frame reproduces KPAO's surveyed runway") {
-  const LocalPoint far_end = ToLocal(kThreshold13, kThreshold31);
-  const LocalPoint origin = ToLocal(kThreshold31, kThreshold31);
-  CHECK(std::abs(origin.north_m) < 1e-9);
-  CHECK(std::abs(origin.east_m) < 1e-9);
+  const LocalFrame frame(kThreshold31);
+  const Eigen::Vector2d far_end = frame.ToLocal(kThreshold13);
+  CHECK(frame.ToLocal(kThreshold31).norm() < 1e-9);
   // FAA: 2441 ft = 744.0 m between the runway ends.
-  CHECK(std::abs(std::hypot(far_end.north_m, far_end.east_m) - 744.0) < 1.0);
+  CHECK(std::abs(far_end.norm() - 744.0) < 1.0);
   // Runway 31 points north-west.
-  CHECK(far_end.north_m > 0.0);
-  CHECK(far_end.east_m < 0.0);
+  CHECK(far_end.x() > 0.0);
+  CHECK(far_end.y() < 0.0);
 }
 
 TEST_CASE("on the path and along it, guidance commands wings level") {
-  const FlightPlan plan = NorthPlan();
-  GuidanceMemory memory =
-      StartPlan(plan, At({.north_m = 0.0, .east_m = 0.0}, 0.0));
-  const Targets t =
-      UpdateGuidance(kDefaultGuidance, plan,
-                     At({.north_m = 1000.0, .east_m = 0.0}, 0.0), memory);
+  Guidance guidance = StartNorth();
+  const Targets t = guidance.Update(At({1000.0, 0.0}, 0.0));
   CHECK(t.lateral_mode == LateralMode::kBank);
   CHECK(std::abs(t.bank_rad) < 0.05 * test::kDegree);
   CHECK(t.altitude_m == 300.0);
@@ -100,27 +91,19 @@ TEST_CASE("on the path and along it, guidance commands wings level") {
 }
 
 TEST_CASE("off the path, guidance banks back toward it") {
-  const FlightPlan plan = NorthPlan();
-  const VehicleState start = At({.north_m = 0.0, .east_m = 0.0}, 0.0);
   SECTION("left (west) of a northbound path banks right") {
-    GuidanceMemory memory = StartPlan(plan, start);
-    const Targets t =
-        UpdateGuidance(kDefaultGuidance, plan,
-                       At({.north_m = 1000.0, .east_m = -100.0}, 0.0), memory);
+    Guidance guidance = StartNorth();
+    const Targets t = guidance.Update(At({1000.0, -100.0}, 0.0));
     CHECK(t.bank_rad > 1.0 * test::kDegree);
   }
   SECTION("right (east) of a northbound path banks left") {
-    GuidanceMemory memory = StartPlan(plan, start);
-    const Targets t =
-        UpdateGuidance(kDefaultGuidance, plan,
-                       At({.north_m = 1000.0, .east_m = 100.0}, 0.0), memory);
+    Guidance guidance = StartNorth();
+    const Targets t = guidance.Update(At({1000.0, 100.0}, 0.0));
     CHECK(t.bank_rad < -1.0 * test::kDegree);
   }
   SECTION("on the path but heading away to the east banks left") {
-    GuidanceMemory memory = StartPlan(plan, start);
-    const Targets t = UpdateGuidance(
-        kDefaultGuidance, plan,
-        At({.north_m = 1000.0, .east_m = 0.0}, 30.0 * test::kDegree), memory);
+    Guidance guidance = StartNorth();
+    const Targets t = guidance.Update(At({1000.0, 0.0}, 30.0 * test::kDegree));
     CHECK(t.bank_rad < -1.0 * test::kDegree);
   }
 }
@@ -128,18 +111,13 @@ TEST_CASE("off the path, guidance banks back toward it") {
 TEST_CASE(
     "a waypoint is passed when the aircraft crosses the line through "
     "it square to the leg") {
-  const FlightPlan plan = NorthPlan();
-  GuidanceMemory memory =
-      StartPlan(plan, At({.north_m = 0.0, .east_m = 0.0}, 0.0));
+  Guidance guidance = StartNorth();
   // 300 m east of the path and 1 m short of the first waypoint: not passed.
-  UpdateGuidance(kDefaultGuidance, plan,
-                 At({.north_m = 4999.0, .east_m = 300.0}, 0.0), memory);
-  CHECK(memory.active == 0);
+  guidance.Update(At({4999.0, 300.0}, 0.0));
+  CHECK(guidance.active == 0);
   // 1 m beyond it: passed, and the second waypoint's targets apply.
-  const Targets t =
-      UpdateGuidance(kDefaultGuidance, plan,
-                     At({.north_m = 5001.0, .east_m = 300.0}, 0.0), memory);
-  CHECK(memory.active == 1);
+  const Targets t = guidance.Update(At({5001.0, 300.0}, 0.0));
+  CHECK(guidance.active == 1);
   CHECK(t.altitude_m == 400.0);
   CHECK(t.calibrated_airspeed_m_s == 45.0);
 }
@@ -147,18 +125,12 @@ TEST_CASE(
 TEST_CASE(
     "after the last waypoint the plan is complete and the last leg "
     "continues") {
-  const FlightPlan plan = NorthPlan();
-  GuidanceMemory memory =
-      StartPlan(plan, At({.north_m = 0.0, .east_m = 0.0}, 0.0));
-  UpdateGuidance(kDefaultGuidance, plan,
-                 At({.north_m = 6000.0, .east_m = 0.0}, 0.0), memory);
-  UpdateGuidance(kDefaultGuidance, plan,
-                 At({.north_m = 11000.0, .east_m = 0.0}, 0.0), memory);
-  CHECK(memory.complete);
+  Guidance guidance = StartNorth();
+  guidance.Update(At({6000.0, 0.0}, 0.0));
+  guidance.Update(At({11000.0, 0.0}, 0.0));
+  CHECK(guidance.complete);
   // Beyond the end, 100 m west of the extended last leg: still steers back.
-  const Targets t =
-      UpdateGuidance(kDefaultGuidance, plan,
-                     At({.north_m = 12000.0, .east_m = -100.0}, 0.0), memory);
+  const Targets t = guidance.Update(At({12000.0, -100.0}, 0.0));
   CHECK(t.bank_rad > 1.0 * test::kDegree);
   CHECK(t.altitude_m == 400.0);
 }

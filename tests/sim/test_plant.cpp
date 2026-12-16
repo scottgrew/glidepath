@@ -21,8 +21,8 @@ namespace {
 
 // Level cruise at 4000 ft and 100 kt calibrated, heading east.
 constexpr InitialCondition kCruise{
-    .latitude_rad = 37.4 * test::kDegree,
-    .longitude_rad = -122.0 * test::kDegree,
+    .position = {.latitude_rad = 37.4 * test::kDegree,
+                 .longitude_rad = -122.0 * test::kDegree},
     .altitude_m = 4000.0 * test::kFoot,
     .calibrated_airspeed_m_s = 100.0 * test::kKnot,
     .heading_rad = 90.0 * test::kDegree};
@@ -60,8 +60,8 @@ TEST_CASE("the trimmed state starts at the initial condition at time zero") {
   const Plant plant(test::kJsbsimRoot, kCruise);
   const fsw::VehicleState s = plant.truth();
   CHECK(s.time_s == 0.0);
-  CHECK(std::abs(s.latitude_rad - kCruise.latitude_rad) < 1e-9);
-  CHECK(std::abs(s.longitude_rad - kCruise.longitude_rad) < 1e-9);
+  CHECK(std::abs(s.latitude_rad - kCruise.position.latitude_rad) < 1e-9);
+  CHECK(std::abs(s.longitude_rad - kCruise.position.longitude_rad) < 1e-9);
   CHECK(std::abs(s.altitude_m - kCruise.altitude_m) < 1e-6);
   CHECK(std::abs(s.heading_rad - kCruise.heading_rad) < 1e-6);
 }

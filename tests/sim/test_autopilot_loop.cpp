@@ -22,8 +22,8 @@ namespace {
 constexpr int kStepsPerCycle = 3;  // 120 Hz plant, 40 Hz flight software.
 
 constexpr InitialCondition kCruise{
-    .latitude_rad = 37.4 * test::kDegree,
-    .longitude_rad = -122.0 * test::kDegree,
+    .position = {.latitude_rad = 37.4 * test::kDegree,
+                 .longitude_rad = -122.0 * test::kDegree},
     .altitude_m = 4000.0 * test::kFoot,
     .calibrated_airspeed_m_s = 100.0 * test::kKnot,
     .heading_rad = 90.0 * test::kDegree};
@@ -43,16 +43,14 @@ void Fly(const InitialCondition& start, const fsw::Targets& targets,
          double seconds,
          const std::function<void(const fsw::VehicleState&)>& observe) {
   Plant plant(test::kJsbsimRoot, start);
-  const fsw::Trim trim{
-      .commands = plant.trim_commands(),
-      .pitch_rad = plant.truth().pitch_rad,
-      .calibrated_airspeed_m_s = plant.truth().calibrated_airspeed_m_s};
-  const fsw::AutopilotConfig config{.gains = fsw::kDefaultGains, .trim = trim};
-  fsw::AutopilotMemory memory = fsw::Engage(trim);
+  fsw::Autopilot autopilot{.trim = {.commands = plant.trim_commands(),
+                                    .pitch_rad = plant.truth().pitch_rad,
+                                    .calibrated_airspeed_m_s =
+                                        plant.truth().calibrated_airspeed_m_s}};
   const long cycles = std::lround(seconds * fsw::kControlRateHz);
   for (long c = 0; c < cycles; ++c) {
     const fsw::ActuatorCommands commands =
-        fsw::UpdateAutopilot(config, targets, plant.truth(), memory);
+        autopilot.Update(targets, plant.truth());
     for (int s = 0; s < kStepsPerCycle; ++s) plant.step(commands);
     observe(plant.truth());
   }

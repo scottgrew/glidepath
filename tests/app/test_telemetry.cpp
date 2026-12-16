@@ -73,14 +73,14 @@ TEST_CASE("a recorded climb reads back cycle for cycle") {
   REQUIRE(!first_flight.empty());
   CHECK(first_flight.front() == '{');
   CHECK(first_flight.back() == '}');
-  for (const auto& field : glidepath::fsw::kStateFields) {
-    CHECK(HasKey(first_flight, field.name));
+  for (const auto& [name, member] : glidepath::fsw::kStateFields) {
+    CHECK(HasKey(first_flight, name));
   }
-  for (const auto& field : glidepath::fsw::kTargetFields) {
-    CHECK(HasKey(first_flight, field.name));
+  for (const auto& [name, member] : glidepath::fsw::kTargetFields) {
+    CHECK(HasKey(first_flight, name));
   }
-  for (const auto& field : glidepath::fsw::kCommandFields) {
-    CHECK(HasKey(first_flight, field.name));
+  for (const auto& [name, member] : glidepath::fsw::kCommandFields) {
+    CHECK(HasKey(first_flight, name));
   }
   for (const std::string_view key :
        {"altitude_ft", "target_altitude_ft", "airspeed_kt",

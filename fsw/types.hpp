@@ -1,17 +1,16 @@
 // Interface types of the flight software. Nothing under fsw/ includes the
 // simulator or JSBSim; the simulator adapts to these types.
 #pragma once
+#include <algorithm>
 #include <array>
-#include <cstdint>
+#include <cmath>
+#include <cstddef>
+#include <utility>
 
 namespace glidepath::fsw {
 
-// How the rudder is commanded in the air. kCoordinated: yaw damper against
-// the coordinated-turn yaw rate (today's law). kHeading: rudder holds the
-// nose on yaw_heading_rad (the de-crab before touchdown in a crosswind).
-enum class YawMode : std::uint8_t { kCoordinated, kHeading };
-
 inline constexpr double kControlRateHz = 40.0;  // Flight software cycle.
+inline constexpr double kControlPeriodS = 1.0 / kControlRateHz;
 
 // Normalised surface and throttle commands. elevator, aileron and rudder span
 // [-1, 1]; throttle spans [0, 1]. Negative elevator raises the nose, positive
@@ -48,40 +47,46 @@ struct VehicleState {
   bool operator==(const VehicleState&) const = default;
 };
 
-// Names one double member of a record, for logs and telemetry.
+// CG height above the main wheels, from the c172p at rest.
+inline constexpr double kMainGearHeightM = 1.32;
+
+// Names one double member of a record, for checks, logs and telemetry.
 template <typename Record>
-struct Field {
-  const char* name;
-  double Record::* member;
-};
+using Field = std::pair<const char*, double Record::*>;
 
-inline constexpr std::array<Field<VehicleState>, 15> kStateFields{{
-    {.name = "time_s", .member = &VehicleState::time_s},
-    {.name = "latitude_rad", .member = &VehicleState::latitude_rad},
-    {.name = "longitude_rad", .member = &VehicleState::longitude_rad},
-    {.name = "altitude_m", .member = &VehicleState::altitude_m},
-    {.name = "roll_rad", .member = &VehicleState::roll_rad},
-    {.name = "pitch_rad", .member = &VehicleState::pitch_rad},
-    {.name = "heading_rad", .member = &VehicleState::heading_rad},
-    {.name = "roll_rate_rad_s", .member = &VehicleState::roll_rate_rad_s},
-    {.name = "pitch_rate_rad_s", .member = &VehicleState::pitch_rate_rad_s},
-    {.name = "yaw_rate_rad_s", .member = &VehicleState::yaw_rate_rad_s},
-    {.name = "calibrated_airspeed_m_s",
-     .member = &VehicleState::calibrated_airspeed_m_s},
-    {.name = "climb_rate_m_s", .member = &VehicleState::climb_rate_m_s},
-    {.name = "north_velocity_m_s", .member = &VehicleState::north_velocity_m_s},
-    {.name = "east_velocity_m_s", .member = &VehicleState::east_velocity_m_s},
-    {.name = "height_above_ground_m",
-     .member = &VehicleState::height_above_ground_m},
-}};
+inline constexpr auto kStateFields = std::to_array<Field<VehicleState>>({
+    {"time_s", &VehicleState::time_s},
+    {"latitude_rad", &VehicleState::latitude_rad},
+    {"longitude_rad", &VehicleState::longitude_rad},
+    {"altitude_m", &VehicleState::altitude_m},
+    {"roll_rad", &VehicleState::roll_rad},
+    {"pitch_rad", &VehicleState::pitch_rad},
+    {"heading_rad", &VehicleState::heading_rad},
+    {"roll_rate_rad_s", &VehicleState::roll_rate_rad_s},
+    {"pitch_rate_rad_s", &VehicleState::pitch_rate_rad_s},
+    {"yaw_rate_rad_s", &VehicleState::yaw_rate_rad_s},
+    {"calibrated_airspeed_m_s", &VehicleState::calibrated_airspeed_m_s},
+    {"climb_rate_m_s", &VehicleState::climb_rate_m_s},
+    {"north_velocity_m_s", &VehicleState::north_velocity_m_s},
+    {"east_velocity_m_s", &VehicleState::east_velocity_m_s},
+    {"height_above_ground_m", &VehicleState::height_above_ground_m},
+});
 
-inline constexpr std::array<Field<ActuatorCommands>, 6> kCommandFields{{
-    {.name = "elevator", .member = &ActuatorCommands::elevator},
-    {.name = "aileron", .member = &ActuatorCommands::aileron},
-    {.name = "rudder", .member = &ActuatorCommands::rudder},
-    {.name = "throttle", .member = &ActuatorCommands::throttle},
-    {.name = "flaps", .member = &ActuatorCommands::flaps},
-    {.name = "brakes", .member = &ActuatorCommands::brakes},
-}};
+inline constexpr auto kCommandFields = std::to_array<Field<ActuatorCommands>>({
+    {"elevator", &ActuatorCommands::elevator},
+    {"aileron", &ActuatorCommands::aileron},
+    {"rudder", &ActuatorCommands::rudder},
+    {"throttle", &ActuatorCommands::throttle},
+    {"flaps", &ActuatorCommands::flaps},
+    {"brakes", &ActuatorCommands::brakes},
+});
+
+template <typename Record, std::size_t N>
+bool AllFinite(const std::array<Field<Record>, N>& fields,
+               const Record& record) noexcept {
+  return std::ranges::all_of(fields, [&](const Field<Record>& field) {
+    return std::isfinite(record.*field.second);
+  });
+}
 
 }  // namespace glidepath::fsw

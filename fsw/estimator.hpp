@@ -2,67 +2,42 @@
 // filter and the linear position/velocity Kalman filter.
 #pragma once
 #include "fsw/attitude.hpp"
-#include "fsw/measurements.hpp"
 #include "fsw/nav_filter.hpp"
-#include "fsw/sensor_specs.hpp"
+#include "fsw/sensors.hpp"
 #include "fsw/types.hpp"
 
 #include <Eigen/Core>
-#include <array>
-#include <cstddef>
-#include <limits>
 #include <optional>
 
 namespace glidepath::fsw {
 
-struct EstimatorConfig {
-  SensorSpecs specs;
-  double terrain_elevation_m;
-};
-
-// Time constant of the low-pass on the GNSS-derived acceleration, s.
-inline constexpr double kGnssAccelTauS = 0.5;
-// GNSS samples further apart than this restart the derivative, s.
-inline constexpr double kGnssAccelMaxGapS = 1.0;
-
-// The aircraft's acceleration over the ground from successive GNSS
-// velocities, low-passed. The attitude filter removes it from the
-// accelerometer.
-struct GnssAcceleration {
-  bool has_previous{};
-  double time_s{};
-  Eigen::Vector3d velocity_ned_m_s{Eigen::Vector3d::Zero()};
-  Eigen::Vector3d accel_ned_m_s2{Eigen::Vector3d::Zero()};
-};
-
-struct EstimatorMemory {
-  std::optional<AttitudeFilter> attitude;
-  std::optional<NavFilter> nav;
-  GnssAcceleration gnss_accel;
-  double pitot_cas_m_s = std::numeric_limits<double>::quiet_NaN();
-};
-
-inline constexpr std::size_t kNavStateDim = 6;
-
-// The nav filter's covariance after this cycle, row-major
-// [pN pE pD vN vE vD].
-struct NavSnapshot {
-  bool valid;
-  std::array<double, kNavStateDim * kNavStateDim> covariance;
-};
-
-struct Estimate {
-  VehicleState state;
-  bool valid;
-  NavSnapshot nav;
-};
-
+// A longer gap between frames restarts the filters.
 inline constexpr double kMaxPredictGapS = 0.5;
 
-EstimatorMemory StartEstimator() noexcept;
+struct Estimator {
+  // Both filters start together on the first frame with an IMU, magnetometer,
+  // GNSS and barometer sample. nullopt before that, before the first pitot
+  // sample, and after a frame without an IMU sample or with a bad time step,
+  // which resets them.
+  std::optional<VehicleState> Update(const SensorFrame& frame) noexcept;
 
-Estimate UpdateEstimator(const EstimatorConfig& config,
-                         const SensorFrame& frame,
-                         EstimatorMemory* memory) noexcept;
+  struct Filters {
+    void Step(const SensorFrame& frame, const ImuSample& imu,
+              double terrain_m) noexcept;
+
+    AttitudeFilter attitude;
+    NavFilter nav;
+    double time_s{};
+    // The last fix, and the low-passed acceleration over the ground from
+    // successive fixes.
+    double fix_time_s{};
+    Eigen::Vector3d fix_velocity_ned_m_s;
+    Eigen::Vector3d accel_ned_m_s2{Eigen::Vector3d::Zero()};
+  };
+
+  double terrain_elevation_m{};
+  std::optional<Filters> filters;
+  std::optional<double> airspeed_m_s;  // From the last pitot sample.
+};
 
 }  // namespace glidepath::fsw

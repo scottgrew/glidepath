@@ -7,7 +7,7 @@
 // FAA's surveyed runway ends, not from the flight software.
 #include "app/flight.hpp"
 
-#include "fsw/landing.hpp"
+#include "fsw/types.hpp"
 #include "tests/support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -50,8 +50,7 @@ constexpr TouchdownLimits kCrosswindLimits{
 
 void LogEstimateGateMetrics(const std::vector<CycleRecord>& records,
                             const std::string_view scenario) {
-  constexpr double kMainGearHeightM =
-      glidepath::fsw::kDefaultLanding.main_gear_height_m;
+  constexpr double kMainGearHeightM = glidepath::fsw::kMainGearHeightM;
   double max_altitude_error_m = 0.0;
   std::optional<std::size_t> main_touchdown;
   for (std::size_t i = 0; i < records.size(); ++i) {
@@ -59,20 +58,21 @@ void LogEstimateGateMetrics(const std::vector<CycleRecord>& records,
     const double main_gear_height_m =
         record.truth.height_above_ground_m - kMainGearHeightM;
     if (!main_touchdown && main_gear_height_m < 50.0 &&
-        std::isfinite(record.estimate.altitude_m)) {
+        record.estimate.has_value()) {
       max_altitude_error_m = std::max(
           max_altitude_error_m,
-          std::abs(record.truth.altitude_m - record.estimate.altitude_m));
+          std::abs(record.truth.altitude_m - record.estimate->altitude_m));
     }
     if (!main_touchdown && record.truth.main_gear_on_ground) {
       main_touchdown = i;
     }
   }
   double cross_track_before_main_m = std::numeric_limits<double>::quiet_NaN();
-  if (main_touchdown.has_value() && *main_touchdown > 0) {
+  if (main_touchdown.has_value() && *main_touchdown > 0 &&
+      records[*main_touchdown - 1].estimate.has_value()) {
     const CycleRecord& before = records[*main_touchdown - 1];
     const test::RunwayPoint estimate = test::RunwayFrame(
-        before.estimate.latitude_rad, before.estimate.longitude_rad);
+        before.estimate->latitude_rad, before.estimate->longitude_rad);
     const test::RunwayPoint truth = test::RunwayFrame(
         before.truth.latitude_rad, before.truth.longitude_rad);
     cross_track_before_main_m = std::abs(estimate.across - truth.across);

@@ -1,139 +1,79 @@
 // Named flight scenarios and the loop that flies them: the JSBSim plant at
 // sim::kRateHz and the flight software at fsw::kControlRateHz.
 #pragma once
-#include <array>
+#include "fsw/autopilot.hpp"
+#include "fsw/types.hpp"
+#include "sim/plant.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
-#include <span>
+#include <string>
 #include <string_view>
-
-#include "fsw/autopilot.hpp"
-#include "fsw/estimator.hpp"
-#include "fsw/guidance.hpp"
-#include "fsw/types.hpp"
-#include "fsw/units.hpp"
-#include "sim/plant.hpp"
+#include <vector>
 
 namespace glidepath::app {
 
 enum class StateSource : std::uint8_t { kTruth, kEstimate };
 
+// What flies the aircraft: the scenario's own targets, the flight plan onto
+// final for Palo Alto runway 31, or landing on or taking off from that runway.
+enum class Mission : std::uint8_t { kTargets, kApproach, kLand, kTakeOff };
+
 // A change of one or more autopilot targets at a scenario time.
 struct TargetChange {
-  double at_s;
+  double at_s{};
   std::optional<double> altitude_m;
   std::optional<double> heading_rad;
   std::optional<double> calibrated_airspeed_m_s;
 };
 
 struct Scenario {
-  std::string_view name;
-  std::string_view description;  // One line, shown by --help.
-  sim::InitialCondition start;   // The first targets hold this state.
-  double duration_s;
-  std::span<const TargetChange> changes;  // Sorted by at_s.
-  std::optional<fsw::FlightPlan> (*make_plan)() = nullptr;
-  bool land = false;
-  bool take_off = false;
+  std::string name;
+  std::string description;      // One line, shown by --help.
+  sim::InitialCondition start;  // The first targets hold this state.
+  double duration_s{};
+  std::vector<TargetChange> changes;  // Sorted by at_s.
+  Mission mission = Mission::kTargets;
   StateSource state_source = StateSource::kTruth;
 };
 
 // What one flight-software cycle saw and did.
 struct CycleRecord {
   fsw::VehicleState truth{};
-  fsw::VehicleState estimate{};
-  fsw::NavSnapshot nav{};
+  std::optional<fsw::VehicleState> estimate;  // Empty until one is valid.
   fsw::Targets targets;
   fsw::ActuatorCommands commands{};
 };
 
-inline constexpr std::uint64_t kDefaultSensorSeed = 20261121;
+// Calls visit(group, column prefix, fields, values) for each part of a record:
+// the one list behind the CSV columns and the telemetry messages.
+template <typename Visit>
+void VisitRecord(const CycleRecord& record, const Visit& visit) {
+  visit("state", "", fsw::kStateFields, record.truth);
+  visit("targets", "target_", fsw::kTargetFields, record.targets);
+  visit("commands", "command_", fsw::kCommandFields, record.commands);
+}
 
-struct SensorOptions {
-  std::uint64_t seed = kDefaultSensorSeed;
-  std::optional<StateSource> source;
-};
-
-// Level cruise at 4000 ft and 100 kt heading east, over the San Francisco
-// peninsula (FlightGear's default scenery).
-inline constexpr sim::InitialCondition kCruise{
-    .latitude_rad = 37.4 * fsw::kDegree,
-    .longitude_rad = -122.0 * fsw::kDegree,
-    .altitude_m = 4000.0 * fsw::kFoot,
-    .calibrated_airspeed_m_s = 100.0 * fsw::kKnot,
-    .heading_rad = 90.0 * fsw::kDegree};
-
-inline constexpr std::array<TargetChange, 1> kClimb{{
-    {.at_s = 5.0,
-     .altitude_m = 4500.0 * fsw::kFoot,
-     .heading_rad = std::nullopt,
-     .calibrated_airspeed_m_s = std::nullopt},
-}};
-inline constexpr std::array<TargetChange, 1> kTurn{{
-    {.at_s = 5.0,
-     .altitude_m = std::nullopt,
-     .heading_rad = 180.0 * fsw::kDegree,
-     .calibrated_airspeed_m_s = std::nullopt},
-}};
-inline constexpr std::array<TargetChange, 1> kSlow{{
-    {.at_s = 5.0,
-     .altitude_m = std::nullopt,
-     .heading_rad = std::nullopt,
-     .calibrated_airspeed_m_s = 90.0 * fsw::kKnot},
-}};
-inline constexpr std::array<TargetChange, 5> kTour{{
-    {.at_s = 10.0,
-     .altitude_m = 4500.0 * fsw::kFoot,
-     .heading_rad = std::nullopt,
-     .calibrated_airspeed_m_s = std::nullopt},
-    {.at_s = 70.0,
-     .altitude_m = std::nullopt,
-     .heading_rad = 180.0 * fsw::kDegree,
-     .calibrated_airspeed_m_s = std::nullopt},
-    {.at_s = 110.0,
-     .altitude_m = std::nullopt,
-     .heading_rad = std::nullopt,
-     .calibrated_airspeed_m_s = 85.0 * fsw::kKnot},
-    {.at_s = 150.0,
-     .altitude_m = 4000.0 * fsw::kFoot,
-     .heading_rad = 300.0 * fsw::kDegree,
-     .calibrated_airspeed_m_s = std::nullopt},
-    {.at_s = 230.0,
-     .altitude_m = std::nullopt,
-     .heading_rad = std::nullopt,
-     .calibrated_airspeed_m_s = 100.0 * fsw::kKnot},
-}};
-std::optional<fsw::FlightPlan> PaloAltoApproach() noexcept;
-std::optional<fsw::FlightPlan> PaloAltoAutolandPlan() noexcept;
-std::optional<fsw::FlightPlan> PaloAltoTakeoffPlan() noexcept;
-
-const std::array<Scenario, 12>& Scenarios() noexcept;
+const std::vector<Scenario>& Scenarios();
 
 // The scenario named `name`, or nullptr.
-const Scenario* FindScenario(std::string_view name) noexcept;
+const Scenario* FindScenario(std::string_view name);
+
+struct FlightOptions {
+  bool stream_to_flightgear = false;
+  std::uint64_t sensor_seed = 20261121;
+  std::optional<StateSource> state_source;  // Replaces the scenario's.
+};
 
 // Trims at scenario.start, engages the autopilot and flies the scenario.
 // Calls `record` once for the trimmed state (commands = trim) and once after
-// every cycle, so a scenario gives duration_s * kControlRateHz + 1 records.
+// every cycle, so a scenario gives duration_s * kControlRateHz + 1 records;
+// a landing ends one cycle after the aircraft stops.
 // Throws what sim::Plant throws.
 void Fly(const Scenario& scenario, const std::filesystem::path& jsbsim_root,
-         const sim::PlantOptions& plant_options,
-         const SensorOptions& sensor_options,
-         const std::function<void(const CycleRecord&)>& record);
-
-inline void Fly(const Scenario& scenario,
-                const std::filesystem::path& jsbsim_root,
-                const sim::PlantOptions& plant_options,
-                const std::function<void(const CycleRecord&)>& record) {
-  Fly(scenario, jsbsim_root, plant_options, {}, record);
-}
-
-inline void Fly(const Scenario& scenario,
-                const std::filesystem::path& jsbsim_root,
-                const std::function<void(const CycleRecord&)>& record) {
-  Fly(scenario, jsbsim_root, {}, {}, record);
-}
+         const std::function<void(const CycleRecord&)>& record,
+         const FlightOptions& options = {});
 
 }  // namespace glidepath::app

@@ -11,6 +11,19 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 enable_testing()
 
+# JSBSim takes most of a flight's time. Neither option changes a result:
+# link-time inlining reaches into it, and no code here reads errno after a
+# math call. The policy lets JSBSim's older CMake files follow the setting.
+set(CMAKE_POLICY_DEFAULT_CMP0069 NEW)
+include(CheckIPOSupported)
+check_ipo_supported(RESULT GLIDEPATH_LTO OUTPUT GLIDEPATH_LTO_PROBLEM LANGUAGES CXX)
+if(GLIDEPATH_LTO)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+else()
+  message(STATUS "No link-time optimisation: ${GLIDEPATH_LTO_PROBLEM}")
+endif()
+add_compile_options(-fno-math-errno)
+
 include(FetchContent)
 
 set(BUILD_DOCS OFF CACHE BOOL "" FORCE)
@@ -94,14 +107,9 @@ target_compile_options(
   INTERFACE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow
             -Wno-missing-field-initializers)
 
-add_library(glidepath_fsw STATIC fsw/atmosphere.cpp fsw/attitude.cpp
-                                            fsw/autopilot.cpp
-                                            fsw/estimator.cpp
-                                            fsw/geodesy.cpp
-                                            fsw/ground.cpp
-                                            fsw/guidance.cpp
-                                            fsw/nav_filter.cpp
-                                            fsw/landing.cpp fsw/takeoff.cpp)
+add_library(glidepath_fsw STATIC fsw/attitude.cpp fsw/autopilot.cpp
+                                 fsw/estimator.cpp fsw/guidance.cpp
+                                 fsw/landing.cpp fsw/takeoff.cpp)
 target_include_directories(glidepath_fsw PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(glidepath_fsw PUBLIC Eigen3::Eigen
                                              PRIVATE glidepath_warnings)
@@ -112,9 +120,11 @@ target_link_libraries(glidepath_sim PUBLIC glidepath_fsw PRIVATE libJSBSim
 target_compile_definitions(
   glidepath_sim PUBLIC GLIDEPATH_JSBSIM_ROOT="${jsbsim_SOURCE_DIR}")
 
-add_library(glidepath_app STATIC app/flight.cpp app/telemetry.cpp)
+add_library(glidepath_app STATIC app/flight.cpp app/scenarios.cpp
+                                 app/telemetry.cpp)
 target_link_libraries(glidepath_app PUBLIC glidepath_sim glidepath_fsw
-                                          PRIVATE foxglove_cpp glidepath_warnings)
+                                           foxglove_cpp
+                                    PRIVATE glidepath_warnings)
 
 add_executable(glidepath app/main.cpp)
 target_link_libraries(glidepath PRIVATE glidepath_app foxglove_cpp

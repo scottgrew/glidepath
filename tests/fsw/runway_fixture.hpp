@@ -6,6 +6,7 @@
 
 #include "tests/support.hpp"
 
+#include <Eigen/Core>
 #include <cmath>
 
 namespace glidepath::fsw {
@@ -18,19 +19,22 @@ inline Runway TestRunway() noexcept {
           .elevation_m = 2.0 * test::kFoot};
 }
 
+// Unit (north, east) from the threshold to the far end, worked out here rather
+// than read from RunwayAxis.
+inline Eigen::Vector2d RunwayDirection(const Runway& runway) noexcept {
+  return LocalFrame(runway.threshold).ToLocal(runway.far_end).normalized();
+}
+
 inline double RunwayHeading(const Runway& runway) noexcept {
-  const LocalPoint u = ToLocal(runway.far_end, runway.threshold);
-  return std::atan2(u.east_m, u.north_m);
+  const Eigen::Vector2d u = RunwayDirection(runway);
+  return std::atan2(u.y(), u.x());
 }
 
 inline GeoPoint RunwayPointAt(const Runway& runway, double along_m,
                               double cross_m) noexcept {
-  const LocalPoint u = ToLocal(runway.far_end, runway.threshold);
-  const double len = std::hypot(u.north_m, u.east_m);
-  const LocalPoint un{.north_m = u.north_m / len, .east_m = u.east_m / len};
-  const LocalPoint local{.north_m = along_m * un.north_m - cross_m * un.east_m,
-                         .east_m = along_m * un.east_m + cross_m * un.north_m};
-  return ToGeo(local, runway.threshold);
+  const Eigen::Vector2d u = RunwayDirection(runway);
+  return LocalFrame(runway.threshold)
+      .ToGeo(along_m * u + cross_m * Eigen::Vector2d(-u.y(), u.x()));
 }
 
 }  // namespace glidepath::fsw

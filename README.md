@@ -27,7 +27,7 @@ The approach tracks the runway centerline and a 3° glideslope. The flare starts
 
 Takeoff is a ground roll on the centerline, rotation, climb-out and level-off at 1000 ft.
 
-Code: `fsw/landing`, `fsw/takeoff`, `fsw/ground`.
+Code: `fsw/landing`, `fsw/takeoff`, `fsw/runway`.
 
 ### Navigation
 

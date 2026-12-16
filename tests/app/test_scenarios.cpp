@@ -11,7 +11,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <filesystem>
 #include <set>
@@ -48,10 +47,7 @@ glidepath::fsw::Targets ExpectedFinalTargets(const Scenario& scenario) {
 }
 
 bool Finite(const CycleRecord& r) {
-  for (const auto& field : glidepath::fsw::kStateFields) {
-    if (!std::isfinite(r.truth.*field.member)) return false;
-  }
-  return true;
+  return glidepath::fsw::AllFinite(glidepath::fsw::kStateFields, r.truth);
 }
 
 }  // namespace
@@ -72,7 +68,7 @@ TEST_CASE("every scenario flies to the end on its final targets") {
   for (const Scenario& scenario : Scenarios()) {
     // Flight-plan scenarios end on guidance targets; test_approach.cpp
     // checks them against the runway.
-    if (scenario.make_plan != nullptr) continue;
+    if (scenario.mission != Mission::kTargets) continue;
     INFO(scenario.name);
     const std::vector<CycleRecord> records = Run(scenario);
     REQUIRE(records.size() ==
@@ -128,16 +124,12 @@ TEST_CASE("the first record is the trimmed state with trim commands") {
 }
 
 TEST_CASE("changes that share a time all apply in the same cycle") {
-  using glidepath::app::TargetChange;
-  constexpr std::array<TargetChange, 2> kTogether{{
-      {.at_s = 1.0, .altitude_m = 1300.0},
-      {.at_s = 1.0, .heading_rad = 2.0},
-  }};
   const Scenario together{.name = "together",
                           .description = "",
                           .start = FindScenario("hold")->start,
                           .duration_s = 2.0,
-                          .changes = kTogether};
+                          .changes = {{.at_s = 1.0, .altitude_m = 1300.0},
+                                      {.at_s = 1.0, .heading_rad = 2.0}}};
   const std::vector<CycleRecord> records = Run(together);
   REQUIRE(records.size() > 41);
   // records[41] follows the cycle that starts at t = 1.0 s.

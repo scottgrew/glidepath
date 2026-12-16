@@ -1,5 +1,7 @@
 #include "fsw/attitude.hpp"
-#include "fsw/measurements.hpp"
+
+#include "fsw/geodesy.hpp"
+#include "fsw/sensors.hpp"
 #include "fsw/units.hpp"
 
 #include <Eigen/Core>
@@ -8,118 +10,75 @@
 #include <optional>
 
 namespace glidepath::fsw {
-
 namespace {
 
-constexpr double kInitMinG = 0.5;
-constexpr double kInitMaxG = 1.5;
-constexpr double kUseMinG = 0.8;
-constexpr double kUseMaxG = 1.2;
-constexpr double kMinRate = 1e-12;
+constexpr double kAccelPull = 0.1;   // 1/s, toward the gravity direction.
+constexpr double kMagPull = 0.1;     // 1/s, toward the magnetic heading.
+constexpr double kBiasGain = 0.002;  // 1/s^2, gyro bias integral.
 
-Eigen::Vector3d ToVector(const Vec3& vector) noexcept {
-  return {vector[0], vector[1], vector[2]};
-}
-
-bool IsMagnitudeInRange(const double magnitude, const double min_g,
-                        const double max_g) noexcept {
-  return magnitude >= min_g * kGravity && magnitude <= max_g * kGravity;
-}
-
-// Gravity-direction error (body axes, unscaled) from the accelerometer, with
-// the aircraft's acceleration removed. Returns zero when the remaining
-// specific force is outside the usable band.
-Eigen::Vector3d AccelError(const Eigen::Matrix3d& r, const Vec3& accel,
-                           const Eigen::Vector3d& accel_ned) noexcept {
-  const Eigen::Vector3d up_meas = ToVector(accel) - r.transpose() * accel_ned;
-  const double norm = up_meas.norm();
-  if (!IsMagnitudeInRange(norm, kUseMinG, kUseMaxG)) {
-    return Eigen::Vector3d::Zero();
-  }
-  const Eigen::Vector3d up_pred =
-      r.transpose() * Eigen::Vector3d(0.0, 0.0, -1.0);
-  return (up_meas / norm).cross(up_pred);
-}
-
-// Heading error (body axes, unscaled) from the tilt-compensated magnetometer.
-// Returns zero when either horizontal vector is degenerate.
-Eigen::Vector3d MagError(const Eigen::Matrix3d& r, const MagSample& mag,
-                         const Vec3& field_ned_nt) noexcept {
-  const Eigen::Vector3d m_ned = r * ToVector(mag.field_nt);
-  const Eigen::Vector3d h_meas(m_ned.x(), m_ned.y(), 0.0);
-  const Eigen::Vector3d h_ref(field_ned_nt[0], field_ned_nt[1], 0.0);
-  if (h_meas.norm() <= 0.0 || h_ref.norm() <= 0.0) {
-    return Eigen::Vector3d::Zero();
-  }
-  const double yaw_error = h_meas.normalized().cross(h_ref.normalized()).z();
-  return r.transpose() * Eigen::Vector3d(0.0, 0.0, yaw_error);
+bool WithinG(double force_m_s2, double min_g, double max_g) noexcept {
+  return force_m_s2 >= min_g * kGravity && force_m_s2 <= max_g * kGravity;
 }
 
 }  // namespace
 
-std::optional<AttitudeFilter> InitAttitude(const ImuSample& imu,
-                                           const MagSample& mag,
-                                           const Vec3& field_ned_nt) noexcept {
-  if (!IsUsable(imu) || !IsUsable(mag)) {
-    return std::nullopt;
-  }
-  const Eigen::Vector3d f = ToVector(imu.accel_m_s2);
-  if (!IsMagnitudeInRange(f.norm(), kInitMinG, kInitMaxG)) {
-    return std::nullopt;
-  }
-  const double roll = std::atan2(-f.y(), -f.z());
-  const double pitch =
-      std::atan2(f.x(), std::sqrt(f.y() * f.y() + f.z() * f.z()));
-
-  const Eigen::Vector3d m = ToVector(mag.field_nt);
-  const Eigen::Vector3d m_level =
-      (Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
-       Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX())) *
-      m;
-  const double yaw = std::atan2(-m_level.y(), m_level.x()) +
-                     std::atan2(field_ned_nt[1], field_ned_nt[0]);
-
-  return AttitudeFilter{
-      .attitude = Eigen::Quaterniond(
-                      Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) *
-                      Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
-                      Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX()))
-                      .normalized(),
-      .gyro_bias_rad_s = Eigen::Vector3d::Zero()};
+Eigen::Quaterniond FromEuler(const EulerAngles& angles) noexcept {
+  return Eigen::AngleAxisd(angles.heading_rad, Eigen::Vector3d::UnitZ()) *
+         Eigen::AngleAxisd(angles.pitch_rad, Eigen::Vector3d::UnitY()) *
+         Eigen::AngleAxisd(angles.roll_rad, Eigen::Vector3d::UnitX());
 }
 
-void UpdateAttitude(const AttitudeGains& gains, const ImuSample& imu,
-                    const MagSample& mag, const Vec3& field_ned_nt,
-                    const Eigen::Vector3d& accel_ned_m_s2, double dt_s,
-                    AttitudeFilter& filter) noexcept {
-  if (!IsUsable(imu) || !(dt_s > 0.0) || !std::isfinite(dt_s)) {
-    return;
+std::optional<AttitudeFilter> StartAttitude(
+    const ImuSample& imu, const Eigen::Vector3d& mag) noexcept {
+  const Eigen::Vector3d& f = imu.accel_m_s2;
+  if (!WithinG(f.norm(), 0.5, 1.5)) {
+    return std::nullopt;
   }
-  const Eigen::Matrix3d r = filter.attitude.normalized().toRotationMatrix();
-  const Eigen::Vector3d omega =
-      ToVector(imu.gyro_rad_s) - filter.gyro_bias_rad_s;
+  EulerAngles angles{.roll_rad = std::atan2(-f.y(), -f.z()),
+                     .pitch_rad = std::atan2(f.x(), std::hypot(f.y(), f.z())),
+                     .heading_rad = 0.0};
+  const Eigen::Vector3d level = FromEuler(angles) * mag;
+  angles.heading_rad =
+      std::atan2(kMagneticFieldNedNt.y(), kMagneticFieldNedNt.x()) -
+      std::atan2(level.y(), level.x());
+  return AttitudeFilter{.attitude = FromEuler(angles)};
+}
 
-  const Eigen::Vector3d accel_error =
-      AccelError(r, imu.accel_m_s2, accel_ned_m_s2);
-  Eigen::Vector3d error_raw = accel_error;
-  Eigen::Vector3d correction = gains.kp_accel * accel_error;
+void AttitudeFilter::Update(const ImuSample& imu,
+                            const std::optional<Eigen::Vector3d>& mag,
+                            const Eigen::Vector3d& accel_ned_m_s2,
+                            double dt_s) noexcept {
+  const Eigen::Matrix3d body_to_ned = attitude.toRotationMatrix();
+  const Eigen::Vector3d down = body_to_ned.row(2);  // In body axes.
 
-  if (IsUsable(mag)) {
-    const Eigen::Vector3d mag_error = MagError(r, mag, field_ned_nt);
-    error_raw += mag_error;
-    correction += gains.kp_mag * mag_error;
+  // Both errors are rotations, in body axes, from the predicted direction to
+  // the measured one.
+  Eigen::Vector3d gravity_error = Eigen::Vector3d::Zero();
+  const Eigen::Vector3d up =
+      imu.accel_m_s2 - body_to_ned.transpose() * accel_ned_m_s2;
+  const double force = up.norm();
+  if (WithinG(force, 0.8, 1.2)) {
+    gravity_error = down.cross(up) / force;
+  }
+  Eigen::Vector3d heading_error = Eigen::Vector3d::Zero();
+  if (mag) {
+    const Eigen::Vector2d measured = (body_to_ned * *mag).head<2>();
+    const Eigen::Vector2d field = kMagneticFieldNedNt.head<2>();
+    const double product = measured.norm() * field.norm();
+    if (product > 0.0) {
+      heading_error = Cross(measured, field) / product * down;
+    }
   }
 
-  filter.gyro_bias_rad_s -= gains.ki * error_raw * dt_s;
-  const Eigen::Vector3d corrected = omega + correction;
-  const double rate = corrected.norm();
-  if (rate > kMinRate) {
-    const double angle = rate * dt_s;
-    filter.attitude = (filter.attitude * Eigen::Quaterniond(Eigen::AngleAxisd(
-                                             angle, corrected.normalized())))
-                          .normalized();
-  } else {
-    filter.attitude.normalize();
+  const Eigen::Vector3d rotation =
+      (imu.gyro_rad_s - gyro_bias_rad_s + kAccelPull * gravity_error +
+       kMagPull * heading_error) *
+      dt_s;
+  gyro_bias_rad_s -= kBiasGain * dt_s * (gravity_error + heading_error);
+  const double angle = rotation.norm();
+  if (angle > 0.0) {
+    attitude =
+        (attitude * Eigen::AngleAxisd(angle, rotation / angle)).normalized();
   }
 }
 

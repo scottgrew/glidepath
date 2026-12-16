@@ -11,9 +11,9 @@
 #include <Eigen/Geometry>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <filesystem>
+#include <cstdint>
+#include <numbers>
 #include <vector>
 
 namespace glidepath::app {
@@ -41,13 +41,8 @@ Eigen::Matrix3d AttitudeMatrix(const fsw::VehicleState& state) {
 
 NedError Errors(const fsw::VehicleState& truth,
                 const fsw::VehicleState& estimate) {
-  const glidepath::fsw::GeoPoint truth_geo{
-      .latitude_rad = truth.latitude_rad, .longitude_rad = truth.longitude_rad};
-  const glidepath::fsw::GeoPoint estimate_geo{
-      .latitude_rad = estimate.latitude_rad,
-      .longitude_rad = estimate.longitude_rad};
-  const glidepath::fsw::LocalPoint horizontal =
-      glidepath::fsw::ToLocal(truth_geo, estimate_geo);
+  const Eigen::Vector2d horizontal = fsw::LocalFrame(fsw::PositionOf(estimate))
+                                         .ToLocal(fsw::PositionOf(truth));
   const double down = estimate.altitude_m - truth.altitude_m;
 
   const Eigen::Matrix3d true_rotation = AttitudeMatrix(truth);
@@ -55,7 +50,7 @@ NedError Errors(const fsw::VehicleState& truth,
   const Eigen::Matrix3d delta = true_rotation * est_rotation.transpose();
   const Eigen::AngleAxisd axis(delta);
 
-  return {.position = {horizontal.north_m, horizontal.east_m, down},
+  return {.position = {horizontal.x(), horizontal.y(), down},
           .velocity = {truth.north_velocity_m_s - estimate.north_velocity_m_s,
                        truth.east_velocity_m_s - estimate.east_velocity_m_s,
                        -truth.climb_rate_m_s + estimate.climb_rate_m_s},
@@ -63,8 +58,8 @@ NedError Errors(const fsw::VehicleState& truth,
 }
 
 bool StatesNear(const fsw::VehicleState& a, const fsw::VehicleState& b) {
-  for (const auto& field : fsw::kStateFields) {
-    if (std::abs(a.*field.member - b.*field.member) > 1e-9) {
+  for (const auto& [name, member] : fsw::kStateFields) {
+    if (std::abs(a.*member - b.*member) > 1e-9) {
       return false;
     }
   }
@@ -72,21 +67,12 @@ bool StatesNear(const fsw::VehicleState& a, const fsw::VehicleState& b) {
          a.nose_gear_on_ground == b.nose_gear_on_ground;
 }
 
-bool StateFinite(const fsw::VehicleState& state) {
-  for (const auto& field : fsw::kStateFields) {
-    if (!std::isfinite(state.*field.member)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 std::vector<CycleRecord> RunAutoland(const Scenario& scenario,
                                      const std::uint64_t seed) {
   std::vector<CycleRecord> records;
-  Fly(scenario, test::kJsbsimRoot, {},
-      SensorOptions{.seed = seed, .source = StateSource::kEstimate},
-      [&](const CycleRecord& record) { records.push_back(record); });
+  Fly(scenario, test::kJsbsimRoot,
+      [&](const CycleRecord& record) { records.push_back(record); },
+      {.sensor_seed = seed, .state_source = StateSource::kEstimate});
   return records;
 }
 
@@ -105,19 +91,19 @@ TEST_CASE("estimate: autoland estimate errors stay within bounds") {
     for (std::size_t index = 1; index < records.size(); ++index) {
       const CycleRecord& record = records[index];
       const fsw::VehicleState& truth = records[index - 1].truth;
-      if (!record.nav.valid || truth.time_s < kSettleS) {
+      if (!record.estimate || truth.time_s < kSettleS) {
         continue;
       }
-      const NedError error = Errors(truth, record.estimate);
+      const NedError error = Errors(truth, *record.estimate);
       max_horizontal =
           std::max(max_horizontal, error.position.head<2>().norm());
       max_altitude = std::max(max_altitude, std::abs(error.position.z()));
       max_tilt = std::max(
-          {max_tilt, std::abs(truth.roll_rad - record.estimate.roll_rad),
-           std::abs(truth.pitch_rad - record.estimate.pitch_rad)});
+          {max_tilt, std::abs(truth.roll_rad - record.estimate->roll_rad),
+           std::abs(truth.pitch_rad - record.estimate->pitch_rad)});
       max_heading = std::max(
           max_heading, std::abs(std::remainder(
-                           truth.heading_rad - record.estimate.heading_rad,
+                           truth.heading_rad - record.estimate->heading_rad,
                            2.0 * std::numbers::pi)));
     }
     INFO("seed " << seed << ": horizontal " << max_horizontal << " m, altitude "
@@ -138,9 +124,7 @@ TEST_CASE("estimate: same seed gives identical estimates") {
   const std::vector<CycleRecord> second = RunAutoland(autoland, 17);
   REQUIRE(first.size() == second.size());
   for (std::size_t index = 0; index < first.size(); ++index) {
-    if (first[index].nav.valid) {
-      CHECK(StatesNear(first[index].estimate, second[index].estimate));
-    }
+    CHECK(first[index].estimate == second[index].estimate);
   }
 }
 
@@ -148,13 +132,14 @@ TEST_CASE("estimate: kTruth source copies truth into estimate each cycle") {
   const Scenario* autoland = FindScenario("autoland");
   REQUIRE(autoland != nullptr);
   std::vector<CycleRecord> records;
-  Fly(*autoland, test::kJsbsimRoot, {},
-      SensorOptions{.source = StateSource::kTruth},
-      [&](const CycleRecord& record) { records.push_back(record); });
+  Fly(*autoland, test::kJsbsimRoot,
+      [&](const CycleRecord& record) { records.push_back(record); },
+      {.state_source = StateSource::kTruth});
   REQUIRE(records.size() > 1);
-  CHECK(StatesNear(records[0].estimate, records[0].truth));
+  CHECK(StatesNear(records[0].estimate.value(), records[0].truth));
   for (std::size_t index = 1; index < records.size(); ++index) {
-    CHECK(StatesNear(records[index].estimate, records[index - 1].truth));
+    CHECK(
+        StatesNear(records[index].estimate.value(), records[index - 1].truth));
   }
 }
 
@@ -164,9 +149,11 @@ TEST_CASE("estimate: every autoland estimate field stays finite") {
   const Scenario& autoland = *scenario;
   const std::vector<CycleRecord> records = RunAutoland(autoland, 20261121);
   REQUIRE(!records.empty());
-  for (const CycleRecord& record : records) {
-    if (record.nav.valid) {
-      CHECK(StateFinite(record.estimate));
+  for (std::size_t index = 0; index < records.size(); ++index) {
+    // Cycles 1 to 3 come before the first GNSS fix at 10 Hz.
+    REQUIRE(records[index].estimate.has_value() == (index == 0 || index > 3));
+    if (records[index].estimate) {
+      CHECK(fsw::AllFinite(fsw::kStateFields, *records[index].estimate));
     }
   }
 }

@@ -1,11 +1,14 @@
 // The JSBSim Cessna 172P plant. Only sim/plant.cpp includes JSBSim; feet,
 // knots and degrees stay there.
 #pragma once
+#include "fsw/geodesy.hpp"
 #include "fsw/types.hpp"
 
+#include <Eigen/Core>
 #include <array>
 #include <filesystem>
 #include <memory>
+#include <vector>
 
 namespace JSBSim {
 class FGFDMExec;
@@ -23,9 +26,8 @@ struct Wind {
 };
 
 struct InitialCondition {
-  double latitude_rad{};  // Geodetic.
-  double longitude_rad{};
-  double altitude_m{};  // Above mean sea level; terrain is at sea level.
+  fsw::GeoPoint position{};
+  double altitude_m{};  // Above mean sea level.
   double calibrated_airspeed_m_s{};
   double heading_rad{};  // True heading, 0 north, pi/2 east.
   double terrain_elevation_m = 0.0;
@@ -35,16 +37,12 @@ struct InitialCondition {
   Wind wind{};
 };
 
-struct PlantOptions {
-  // Streams the state to FlightGear over UDP on localhost:5550 at 60 Hz of
-  // simulation time, using JSBSim's data_output/flightgear.xml.
-  bool stream_to_flightgear = false;
-};
-
 class Plant {
  public:
+  // stream_to_flightgear sends the state to FlightGear over UDP on
+  // localhost:5550 at 60 Hz of simulation time.
   Plant(const std::filesystem::path& jsbsim_root, const InitialCondition& ic,
-        const PlantOptions& options = {});
+        bool stream_to_flightgear = false);
   ~Plant();
   Plant(const Plant&) = delete;
   Plant& operator=(const Plant&) = delete;
@@ -58,29 +56,19 @@ class Plant {
   // Returns the current truth state in SI units.
   fsw::VehicleState truth() const;
   // Body specific force without gravity, m/s^2.
-  std::array<double, 3> specific_force() const;
+  Eigen::Vector3d specific_force() const;
 
  private:
-  struct BoundCommand {
-    SGPropertyNode* node;
-    double fsw::ActuatorCommands::* member;
-    const char* name;  // For error messages.
-    double low;        // Lower limit; the upper limit is 1 for every command.
-  };
-  struct BoundTruth {
-    SGPropertyNode* node;
-    double fsw::VehicleState::* member;
-    double scale;  // Multiplies JSBSim's value into SI units.
-  };
+  void Start(const InitialCondition& ic);
 
   std::unique_ptr<JSBSim::FGFDMExec> fdm_;
-  std::array<BoundCommand, 7> commands_{};
-  std::array<BoundTruth, 15> truth_{};
-  SGPropertyNode* steer_node_ = nullptr;
-  SGPropertyNode* main_wow_node_ = nullptr;
-  SGPropertyNode* main_two_wow_node_ = nullptr;  // Null if the model lacks it.
-  SGPropertyNode* nose_wow_node_ = nullptr;
-  std::array<SGPropertyNode*, 3> specific_force_nodes_{};
+  // JSBSim's properties, looked up once, in the order of the tables in
+  // plant.cpp.
+  std::vector<SGPropertyNode*> commands_;
+  std::vector<SGPropertyNode*> state_;
+  std::array<SGPropertyNode*, 3> wheels_{};  // Nose, left main, right main.
+  std::array<SGPropertyNode*, 3> specific_force_{};
+  SGPropertyNode* steer_ = nullptr;
 };
 
 }  // namespace glidepath::sim

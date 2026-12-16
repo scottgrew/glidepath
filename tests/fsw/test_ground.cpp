@@ -1,5 +1,4 @@
 #include "fsw/geodesy.hpp"
-#include "fsw/ground.hpp"
 #include "fsw/runway.hpp"
 #include "fsw/types.hpp"
 
@@ -9,6 +8,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace glidepath::fsw {
@@ -50,38 +50,36 @@ VehicleState AtLocal(const Runway& runway, double along_m, double cross_m,
 
 }  // namespace
 
-TEST_CASE("RunwayFrameOf at the threshold is along zero") {
+TEST_CASE("RunwayAxis::Locate at the threshold is along zero") {
   const Runway runway = NorthRunway();
   const VehicleState state = AtLocal(runway, 0.0, 0.0, 0.0, 0.0);
-  const RunwayFrame frame = RunwayFrameOf(runway, state);
-  CHECK(frame.along_m == Catch::Approx(0.0).margin(1e-6));
-  CHECK(frame.cross_m == Catch::Approx(0.0).margin(1e-6));
-  CHECK(frame.heading_rad == Catch::Approx(0.0).margin(1e-9));
+  const RunwayPoint at = RunwayAxis(runway).Locate(state);
+  CHECK(at.along_m == Catch::Approx(0.0).margin(1e-6));
+  CHECK(at.cross_m == Catch::Approx(0.0).margin(1e-6));
+  CHECK(RunwayAxis(runway).heading_rad == Catch::Approx(0.0).margin(1e-9));
 }
 
-TEST_CASE("RunwayFrameOf 100 m along a north runway") {
+TEST_CASE("RunwayAxis::Locate 100 m along a north runway") {
   const Runway runway = NorthRunway();
   const VehicleState state = AtLocal(runway, 100.0, 0.0, 0.0, 0.0);
-  const RunwayFrame frame = RunwayFrameOf(runway, state);
-  CHECK(frame.along_m == Catch::Approx(100.0).margin(0.1));
-  CHECK(frame.cross_m == Catch::Approx(0.0).margin(0.1));
+  const RunwayPoint at = RunwayAxis(runway).Locate(state);
+  CHECK(at.along_m == Catch::Approx(100.0).margin(0.1));
+  CHECK(at.cross_m == Catch::Approx(0.0).margin(0.1));
 }
 
-TEST_CASE("RunwayFrameOf 5 m right of a north runway: cross is positive") {
+TEST_CASE("RunwayAxis::Locate 5 m right of a north runway: cross is positive") {
   const Runway runway = NorthRunway();
   const VehicleState state = AtLocal(runway, 50.0, 5.0, 0.0, 0.0);
-  const RunwayFrame frame = RunwayFrameOf(runway, state);
-  CHECK(frame.cross_m == Catch::Approx(5.0).margin(0.1));
+  const RunwayPoint at = RunwayAxis(runway).Locate(state);
+  CHECK(at.cross_m == Catch::Approx(5.0).margin(0.1));
 }
 
 TEST_CASE("5 m right of a north runway: steer is negative") {
   const Runway runway = NorthRunway();
   const VehicleState state = AtLocal(runway, 50.0, 5.0, 0.0, 0.1);
-  const RunwayFrame frame = RunwayFrameOf(runway, state);
-  const double steer = CenterlineSteer(kDefaultCenterline, frame, state);
+  const double steer = CenterlineSteer(RunwayAxis(runway), state);
   const double expected = std::clamp(
-      -(kDefaultCenterline.cross * 5.0 + kDefaultCenterline.yaw_rate * 0.1),
-      -1.0, 1.0);
+      -(kCenterline.cross * 5.0 + kCenterline.yaw_rate * 0.1), -1.0, 1.0);
   CHECK(steer == Catch::Approx(expected).margin(1e-9));
   CHECK(steer < 0.0);
 }
@@ -89,11 +87,10 @@ TEST_CASE("5 m right of a north runway: steer is negative") {
 TEST_CASE("heading error to the right: steer is positive") {
   const Runway runway = NorthRunway();
   const VehicleState state = AtLocal(runway, 50.0, 0.0, -0.1, 0.0);
-  const RunwayFrame frame = RunwayFrameOf(runway, state);
-  const double steer = CenterlineSteer(kDefaultCenterline, frame, state);
+  const double steer = CenterlineSteer(RunwayAxis(runway), state);
   const double heading_err = -0.1;
   const double expected =
-      std::clamp(-(kDefaultCenterline.heading * heading_err), -1.0, 1.0);
+      std::clamp(-(kCenterline.heading * heading_err), -1.0, 1.0);
   CHECK(steer == Catch::Approx(expected).margin(1e-9));
   CHECK(steer > 0.0);
 }

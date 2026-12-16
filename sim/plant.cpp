@@ -8,102 +8,62 @@
 #include <initialization/FGTrim.h>
 #include <simgear/props/props.hxx>
 
+#include <Eigen/Core>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
 
+namespace glidepath::sim {
 namespace {
 
-using glidepath::fsw::ActuatorCommands;
-using glidepath::fsw::VehicleState;
+using fsw::ActuatorCommands;
+using fsw::kFoot;
+using fsw::VehicleState;
 
-constexpr double kFootPerMetre = 1.0 / glidepath::fsw::kFoot;
-constexpr double kKnotPerMetrePerSecond = 1.0 / glidepath::fsw::kKnot;
+// JSBSim property, our member, lower limit (the upper limit is always 1).
+constexpr auto kCommands =
+    std::to_array<std::tuple<const char*, double ActuatorCommands::*, double>>({
+        {"fcs/elevator-cmd-norm", &ActuatorCommands::elevator, -1.0},
+        {"fcs/aileron-cmd-norm", &ActuatorCommands::aileron, -1.0},
+        {"fcs/rudder-cmd-norm", &ActuatorCommands::rudder, -1.0},
+        {"fcs/throttle-cmd-norm", &ActuatorCommands::throttle, 0.0},
+        {"fcs/flap-cmd-norm", &ActuatorCommands::flaps, 0.0},
+        {"fcs/left-brake-cmd-norm", &ActuatorCommands::brakes, 0.0},
+        {"fcs/right-brake-cmd-norm", &ActuatorCommands::brakes, 0.0},
+    });
 
-struct CommandSpec {
-  const char* property;
-  double ActuatorCommands::* member;
-  const char* name;
-  double low;
-};
+// JSBSim property, our member, factor into SI units.
+constexpr auto kState =
+    std::to_array<std::tuple<const char*, double VehicleState::*, double>>({
+        {"simulation/sim-time-sec", &VehicleState::time_s, 1.0},
+        {"position/lat-geod-rad", &VehicleState::latitude_rad, 1.0},
+        {"position/long-gc-rad", &VehicleState::longitude_rad, 1.0},
+        {"position/h-sl-meters", &VehicleState::altitude_m, 1.0},
+        {"attitude/phi-rad", &VehicleState::roll_rad, 1.0},
+        {"attitude/theta-rad", &VehicleState::pitch_rad, 1.0},
+        {"attitude/psi-rad", &VehicleState::heading_rad, 1.0},
+        {"velocities/p-rad_sec", &VehicleState::roll_rate_rad_s, 1.0},
+        {"velocities/q-rad_sec", &VehicleState::pitch_rate_rad_s, 1.0},
+        {"velocities/r-rad_sec", &VehicleState::yaw_rate_rad_s, 1.0},
+        {"velocities/vc-fps", &VehicleState::calibrated_airspeed_m_s, kFoot},
+        {"velocities/h-dot-fps", &VehicleState::climb_rate_m_s, kFoot},
+        {"velocities/v-north-fps", &VehicleState::north_velocity_m_s, kFoot},
+        {"velocities/v-east-fps", &VehicleState::east_velocity_m_s, kFoot},
+        {"position/h-agl-ft", &VehicleState::height_above_ground_m, kFoot},
+    });
 
-struct StateSpec {
-  const char* property;
-  double VehicleState::* member;
-  double scale = 1.0;
-};
-
-constexpr std::array<CommandSpec, 7> kCommandSpecs{{
-    {.property = "fcs/elevator-cmd-norm",
-     .member = &ActuatorCommands::elevator,
-     .name = "elevator",
-     .low = -1.0},
-    {.property = "fcs/aileron-cmd-norm",
-     .member = &ActuatorCommands::aileron,
-     .name = "aileron",
-     .low = -1.0},
-    {.property = "fcs/rudder-cmd-norm",
-     .member = &ActuatorCommands::rudder,
-     .name = "rudder",
-     .low = -1.0},
-    {.property = "fcs/throttle-cmd-norm",
-     .member = &ActuatorCommands::throttle,
-     .name = "throttle",
-     .low = 0.0},
-    {.property = "fcs/flap-cmd-norm",
-     .member = &ActuatorCommands::flaps,
-     .name = "flaps",
-     .low = 0.0},
-    {.property = "fcs/left-brake-cmd-norm",
-     .member = &ActuatorCommands::brakes,
-     .name = "brakes",
-     .low = 0.0},
-    {.property = "fcs/right-brake-cmd-norm",
-     .member = &ActuatorCommands::brakes,
-     .name = "brakes",
-     .low = 0.0},
-}};
-
-constexpr std::array<StateSpec, 15> kStateSpecs{{
-    {.property = "simulation/sim-time-sec", .member = &VehicleState::time_s},
-    {.property = "position/lat-geod-rad",
-     .member = &VehicleState::latitude_rad},
-    {.property = "position/long-gc-rad",
-     .member = &VehicleState::longitude_rad},
-    {.property = "position/h-sl-meters", .member = &VehicleState::altitude_m},
-    {.property = "attitude/phi-rad", .member = &VehicleState::roll_rad},
-    {.property = "attitude/theta-rad", .member = &VehicleState::pitch_rad},
-    {.property = "attitude/psi-rad", .member = &VehicleState::heading_rad},
-    {.property = "velocities/p-rad_sec",
-     .member = &VehicleState::roll_rate_rad_s},
-    {.property = "velocities/q-rad_sec",
-     .member = &VehicleState::pitch_rate_rad_s},
-    {.property = "velocities/r-rad_sec",
-     .member = &VehicleState::yaw_rate_rad_s},
-    {.property = "velocities/vc-fps",
-     .member = &VehicleState::calibrated_airspeed_m_s,
-     .scale = glidepath::fsw::kFoot},
-    {.property = "velocities/h-dot-fps",
-     .member = &VehicleState::climb_rate_m_s,
-     .scale = glidepath::fsw::kFoot},
-    {.property = "velocities/v-north-fps",
-     .member = &VehicleState::north_velocity_m_s,
-     .scale = glidepath::fsw::kFoot},
-    {.property = "velocities/v-east-fps",
-     .member = &VehicleState::east_velocity_m_s,
-     .scale = glidepath::fsw::kFoot},
-    {.property = "position/h-agl-ft",
-     .member = &VehicleState::height_above_ground_m,
-     .scale = glidepath::fsw::kFoot},
-}};
-
-SGPropertyNode* RequireNode(const JSBSim::FGFDMExec& fdm, const char* path) {
+SGPropertyNode* RequireNode(const JSBSim::FGFDMExec& fdm,
+                            const std::string& path) {
   SGPropertyNode* const node = fdm.GetPropertyManager()->GetNode(path);
   if (node == nullptr) {
     throw std::runtime_error(std::format("JSBSim has no property {}", path));
@@ -113,137 +73,111 @@ SGPropertyNode* RequireNode(const JSBSim::FGFDMExec& fdm, const char* path) {
 
 }  // namespace
 
-namespace glidepath::sim {
-
 Plant::Plant(const std::filesystem::path& jsbsim_root,
-             const InitialCondition& ic, const PlantOptions& options) {
+             const InitialCondition& ic, bool stream_to_flightgear) {
   // JSBSim prints a banner and trim progress unless its debug level is 0.
   // A JSBSIM_DEBUG environment variable set by the user still wins.
   if (std::getenv("JSBSIM_DEBUG") == nullptr) JSBSim::FGJSBBase::debug_lvl = 0;
 
-  const std::filesystem::path aircraft =
-      jsbsim_root / "aircraft" / "c172p" / "c172p.xml";
-  if (!std::filesystem::exists(aircraft)) {
+  if (!std::filesystem::exists(jsbsim_root / "aircraft/c172p/c172p.xml")) {
     throw std::runtime_error(std::format(
         "no JSBSim aircraft data at {}: expected aircraft/c172p/c172p.xml "
         "under it",
         jsbsim_root.string()));
   }
-
   fdm_ = std::make_unique<JSBSim::FGFDMExec>();
   fdm_->SetRootDir(SGPath(jsbsim_root.string()));
   fdm_->SetAircraftPath(SGPath("aircraft"));
   fdm_->SetEnginePath(SGPath("engine"));
   fdm_->SetSystemsPath(SGPath("systems"));
-
   if (!fdm_->LoadModel("c172p")) {
     throw std::runtime_error(std::format("JSBSim failed to load c172p from {}",
                                          jsbsim_root.string()));
   }
-
-  if (options.stream_to_flightgear &&
+  if (stream_to_flightgear &&
       !fdm_->SetOutputDirectives(SGPath("data_output/flightgear.xml"))) {
     throw std::runtime_error(
         "JSBSim could not load data_output/flightgear.xml");
   }
+  Start(ic);
 
-  fdm_->Setdt(1.0 / kRateHz);
-
-  const std::shared_ptr<JSBSim::FGInitialCondition> init = fdm_->GetIC();
-  init->SetGeodLatitudeRadIC(ic.latitude_rad);
-  init->SetLongitudeRadIC(ic.longitude_rad);
-  init->SetTerrainElevationFtIC(ic.terrain_elevation_m * kFootPerMetre);
-  init->SetAltitudeASLFtIC(ic.altitude_m * kFootPerMetre);
-  init->SetVcalibratedKtsIC(ic.calibrated_airspeed_m_s *
-                            kKnotPerMetrePerSecond);
-  init->SetPsiRadIC(ic.heading_rad);
-  init->SetFlightPathAngleRadIC(0.0);
-  // Wind goes in the initial condition: trim re-initialises the atmosphere
-  // from it, so wind set as a property before trim is cleared.
-  init->SetWindNEDFpsIC(
-      -ic.wind.speed_m_s * kFootPerMetre * std::cos(ic.wind.from_rad),
-      -ic.wind.speed_m_s * kFootPerMetre * std::sin(ic.wind.from_rad), 0.0);
-
-  fdm_->SetPropertyValue("fcs/mixture-cmd-norm", 1.0);
-  fdm_->SetPropertyValue("propulsion/magneto_cmd", 3.0);
-
-  if (!fdm_->RunIC()) {
-    throw std::runtime_error("JSBSim rejected the initial condition");
+  for (const auto& [property, member, low] : kCommands) {
+    commands_.push_back(RequireNode(*fdm_, property));
   }
-
-  fdm_->SetPropertyValue("propulsion/set-running", -1.0);
-
-  if (ic.on_ground) {
-    for (const CommandSpec& spec : kCommandSpecs) {
-      fdm_->SetPropertyValue(spec.property, 0.0);
-    }
-  } else {
-    try {
-      fdm_->DoTrim(JSBSim::tFull);
-    } catch (const JSBSim::BaseException& e) {
-      throw std::runtime_error(
-          std::format("trim failed at {:.1f} m and {:.1f} m/s: {}",
-                      ic.altitude_m, ic.calibrated_airspeed_m_s, e.what()));
-    }
+  for (const auto& [property, member, scale] : kState) {
+    state_.push_back(RequireNode(*fdm_, property));
   }
-
-  std::ranges::transform(kCommandSpecs, commands_.begin(),
-                         [this](const CommandSpec& spec) {
-                           return BoundCommand{
-                               .node = RequireNode(*fdm_, spec.property),
-                               .member = spec.member,
-                               .name = spec.name,
-                               .low = spec.low,
-                           };
-                         });
-
-  std::ranges::transform(kStateSpecs, truth_.begin(),
-                         [this](const StateSpec& spec) {
-                           return BoundTruth{
-                               .node = RequireNode(*fdm_, spec.property),
-                               .member = spec.member,
-                               .scale = spec.scale,
-                           };
-                         });
-
-  steer_node_ = RequireNode(*fdm_, "fcs/steer-cmd-norm");
-  main_wow_node_ = RequireNode(*fdm_, "gear/unit[1]/WOW");
-  main_two_wow_node_ = fdm_->GetPropertyManager()->GetNode("gear/unit[2]/WOW");
-  nose_wow_node_ = RequireNode(*fdm_, "gear/unit[0]/WOW");
-  specific_force_nodes_[0] =
-      RequireNode(*fdm_, "accelerations/a-pilot-x-ft_sec2");
-  specific_force_nodes_[1] =
-      RequireNode(*fdm_, "accelerations/a-pilot-y-ft_sec2");
-  specific_force_nodes_[2] =
-      RequireNode(*fdm_, "accelerations/a-pilot-z-ft_sec2");
+  for (std::size_t i = 0; i < wheels_.size(); ++i) {
+    wheels_.at(i) = RequireNode(*fdm_, std::format("gear/unit[{}]/WOW", i));
+    specific_force_.at(i) =
+        RequireNode(*fdm_, std::format("accelerations/a-pilot-{}-ft_sec2",
+                                       std::string_view("xyz").at(i)));
+  }
+  steer_ = RequireNode(*fdm_, "fcs/steer-cmd-norm");
 }
 
 Plant::~Plant() = default;
 
+// Sets the initial condition with the engine running, and trims.
+void Plant::Start(const InitialCondition& ic) {
+  fdm_->Setdt(1.0 / kRateHz);
+  const std::shared_ptr<JSBSim::FGInitialCondition> init = fdm_->GetIC();
+  init->SetGeodLatitudeRadIC(ic.position.latitude_rad);
+  init->SetLongitudeRadIC(ic.position.longitude_rad);
+  init->SetTerrainElevationFtIC(ic.terrain_elevation_m * (1.0 / kFoot));
+  init->SetAltitudeASLFtIC(ic.altitude_m * (1.0 / kFoot));
+  init->SetVcalibratedKtsIC(ic.calibrated_airspeed_m_s * (1.0 / fsw::kKnot));
+  init->SetPsiRadIC(ic.heading_rad);
+  init->SetFlightPathAngleRadIC(0.0);
+  // Wind goes in the initial condition: trim re-initialises the atmosphere
+  // from it, so wind set as a property before trim is cleared.
+  const double wind_fps = -ic.wind.speed_m_s * (1.0 / kFoot);
+  init->SetWindNEDFpsIC(wind_fps * std::cos(ic.wind.from_rad),
+                        wind_fps * std::sin(ic.wind.from_rad), 0.0);
+
+  fdm_->SetPropertyValue("fcs/mixture-cmd-norm", 1.0);
+  fdm_->SetPropertyValue("propulsion/magneto_cmd", 3.0);
+  if (!fdm_->RunIC()) {
+    throw std::runtime_error("JSBSim rejected the initial condition");
+  }
+  fdm_->SetPropertyValue("propulsion/set-running", -1.0);
+
+  if (ic.on_ground) {
+    for (const auto& [property, member, low] : kCommands) {
+      fdm_->SetPropertyValue(property, 0.0);
+    }
+    return;
+  }
+  try {
+    fdm_->DoTrim(JSBSim::tFull);
+  } catch (const JSBSim::BaseException& e) {
+    throw std::runtime_error(
+        std::format("trim failed at {:.1f} m and {:.1f} m/s: {}", ic.altitude_m,
+                    ic.calibrated_airspeed_m_s, e.what()));
+  }
+}
+
 fsw::ActuatorCommands Plant::trim_commands() const {
   // Trim also sets fcs/pitch-trim-cmd-norm; elevator 0 means "at trim".
-  fsw::ActuatorCommands controls{};
-  for (const BoundCommand& command : commands_) {
-    controls.*command.member = command.node->getDoubleValue();
+  ActuatorCommands controls{};
+  for (std::size_t i = 0; i < kCommands.size(); ++i) {
+    controls.*std::get<1>(kCommands.at(i)) = commands_[i]->getDoubleValue();
   }
   return controls;
 }
 
 void Plant::step(const fsw::ActuatorCommands& controls) {
-  for (const BoundCommand& command : commands_) {
-    const double value = controls.*command.member;
-    if (!std::isfinite(value)) {
+  for (const auto& [name, member] : fsw::kCommandFields) {
+    if (!std::isfinite(controls.*member)) {
       throw std::invalid_argument(
-          std::format("control {} is not finite", command.name));
+          std::format("control {} is not finite", name));
     }
   }
-
-  for (const BoundCommand& command : commands_) {
-    const double value = controls.*command.member;
-    command.node->setDoubleValue(std::clamp(value, command.low, 1.0));
+  for (std::size_t i = 0; i < kCommands.size(); ++i) {
+    const auto& [property, member, low] = kCommands.at(i);
+    commands_[i]->setDoubleValue(std::clamp(controls.*member, low, 1.0));
   }
-  steer_node_->setDoubleValue(std::clamp(-controls.rudder, -1.0, 1.0));
-
+  steer_->setDoubleValue(std::clamp(-controls.rudder, -1.0, 1.0));
   if (!fdm_->Run()) {
     throw std::runtime_error(
         std::format("JSBSim stopped at t = {} s", fdm_->GetSimTime()));
@@ -251,22 +185,24 @@ void Plant::step(const fsw::ActuatorCommands& controls) {
 }
 
 fsw::VehicleState Plant::truth() const {
-  fsw::VehicleState state{};
-  for (const BoundTruth& field : truth_) {
-    state.*field.member = field.node->getDoubleValue() * field.scale;
+  VehicleState state{};
+  for (std::size_t i = 0; i < kState.size(); ++i) {
+    const auto& [property, member, scale] = kState.at(i);
+    state.*member = state_[i]->getDoubleValue() * scale;
   }
-  const bool main_one = main_wow_node_->getDoubleValue() > 0.5;
-  const bool main_two_wow = main_two_wow_node_ != nullptr &&
-                            main_two_wow_node_->getDoubleValue() > 0.5;
-  state.main_gear_on_ground = main_one || main_two_wow;
-  state.nose_gear_on_ground = nose_wow_node_->getDoubleValue() > 0.5;
+  const auto on_ground = [this](std::size_t wheel) {
+    return wheels_.at(wheel)->getDoubleValue() > 0.5;
+  };
+  state.main_gear_on_ground = on_ground(1) || on_ground(2);
+  state.nose_gear_on_ground = on_ground(0);
   return state;
 }
 
-std::array<double, 3> Plant::specific_force() const {
-  return {specific_force_nodes_[0]->getDoubleValue() * glidepath::fsw::kFoot,
-          specific_force_nodes_[1]->getDoubleValue() * glidepath::fsw::kFoot,
-          specific_force_nodes_[2]->getDoubleValue() * glidepath::fsw::kFoot};
+Eigen::Vector3d Plant::specific_force() const {
+  return Eigen::Vector3d(specific_force_[0]->getDoubleValue(),
+                         specific_force_[1]->getDoubleValue(),
+                         specific_force_[2]->getDoubleValue()) *
+         kFoot;
 }
 
 }  // namespace glidepath::sim
