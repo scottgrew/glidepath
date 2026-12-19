@@ -45,13 +45,13 @@ struct CycleRecord {
   ActuatorCommands commands{};
 };
 
-// Calls visit(group, column prefix, fields, values) for each part of a record:
-// the one list behind the CSV columns and the telemetry messages.
+// Calls visit(column prefix, fields, values) for each part of a record: the
+// one list behind the CSV columns.
 template <typename Visit>
 void VisitRecord(const CycleRecord& record, const Visit& visit) {
-  visit("state", "", kStateFields, record.truth);
-  visit("targets", "target_", kTargetFields, record.targets);
-  visit("commands", "command_", kCommandFields, record.commands);
+  visit("", kStateFields, record.truth);
+  visit("target_", kTargetFields, record.targets);
+  visit("command_", kCommandFields, record.commands);
 }
 
 const std::vector<Scenario>& Scenarios();

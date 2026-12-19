@@ -1,18 +1,15 @@
 #include "app/flight.hpp"
-#include "app/telemetry.hpp"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
-#include <optional>
 #include <ostream>
 #include <span>
 #include <stdexcept>
@@ -23,27 +20,20 @@
 
 constexpr std::string_view kUsagePrefix =
     R"(usage: glidepath [--scenario NAME] [--out PATH] [--jsbsim-root PATH]
-       [--live] [--record PATH] [--flightgear]
+       [--flightgear]
 Flies a Cessna 172P in JSBSim under the glidepath autopilot and writes every
 autopilot cycle (40 Hz) to CSV: true state, targets and commands.
   --scenario NAME      one of the scenarios below, default tour
   --out PATH           CSV output, default flight.csv
   --jsbsim-root PATH   JSBSim checkout with aircraft/, engine/, systems/
-  --live               serve live telemetry to Lichtblick on ws://localhost:8765
-  --record PATH        also write the telemetry to an MCAP file
   --flightgear         stream to FlightGear on UDP 5550 (start FlightGear first)
 scenarios:
 )";
-
-// Lichtblick and Foxglove connect to this port by default.
-constexpr std::uint16_t kLivePort = 8765;
 
 struct Options {
   std::string_view scenario = "tour";
   std::string_view out = "flight.csv";
   std::string_view jsbsim_root = GLIDEPATH_JSBSIM_ROOT;
-  std::string_view record;
-  bool live = false;
   bool flightgear = false;
 };
 
@@ -51,11 +41,10 @@ constexpr auto kValueFlags =
     std::to_array<std::pair<std::string_view, std::string_view Options::*>>(
         {{"--scenario", &Options::scenario},
          {"--out", &Options::out},
-         {"--jsbsim-root", &Options::jsbsim_root},
-         {"--record", &Options::record}});
+         {"--jsbsim-root", &Options::jsbsim_root}});
 constexpr auto kSwitches =
     std::to_array<std::pair<std::string_view, bool Options::*>>(
-        {{"--live", &Options::live}, {"--flightgear", &Options::flightgear}});
+        {{"--flightgear", &Options::flightgear}});
 
 // A wrong command line: reported with the usage text, exit code 2.
 struct UsageError : std::runtime_error {
@@ -114,8 +103,8 @@ class CsvLog {
  private:
   void WriteLine(const CycleRecord& record, bool header) {
     line_.clear();
-    VisitRecord(record, [&](std::string_view /*group*/, std::string_view prefix,
-                            const auto& fields, const auto& values) {
+    VisitRecord(record, [&](std::string_view prefix, const auto& fields,
+                            const auto& values) {
       for (const auto& [name, member] : fields) {
         if (header) {
           line_.append(prefix).append(name);
@@ -149,27 +138,17 @@ static void Run(const Options& options) {
   if (scenario == nullptr) {
     throw UsageError(std::format("unknown scenario '{}'", options.scenario));
   }
-  std::optional<Telemetry> telemetry;
-  if (options.live || !options.record.empty()) {
-    telemetry.emplace(TelemetryOptions{
-        .live_port = options.live ? kLivePort : std::uint16_t{0},
-        .recording = options.record});
-  }
-
   CsvLog log(options.out);
-  const bool pace = options.live || options.flightgear;
   const auto wall_start = std::chrono::steady_clock::now();
   Fly(*scenario, options.jsbsim_root,
       [&](const CycleRecord& record) {
-        if (telemetry) telemetry->publish(record);
-        if (pace) {
+        if (options.flightgear) {
           std::this_thread::sleep_until(
               wall_start + std::chrono::duration<double>(record.truth.time_s));
         }
         log.Write(record);
       },
       {.stream_to_flightgear = options.flightgear});
-  if (telemetry) telemetry->close();
   log.Close();
 }
 

@@ -8,7 +8,7 @@ TIDY_FLAGS := --quiet -p $(BUILD)
 
 SCENARIO ?= autoland_xwind_left_10
 
-.PHONY: flightgear fly live record help setup build test check clean
+.PHONY: flightgear fly view help setup build test check clean
 
 help:
 	@echo "make setup     fetch the libraries and configure the build"
@@ -17,8 +17,7 @@ help:
 	@echo "make check     clang-format and clang-tidy"
 	@echo "make flightgear  start FlightGear as the 3D view for glidepath --flightgear"
 	@echo "make fly       fly SCENARIO (default $(SCENARIO)) in FlightGear (start make flightgear first)"
-	@echo "make live      fly SCENARIO with live telemetry for Lichtblick on ws://localhost:8765"
-	@echo "make record    fly SCENARIO and write the telemetry to $(OUT)/SCENARIO.mcap"
+	@echo "make view      fly SCENARIO and open the flight in Rerun"
 	@echo "make clean     remove compiled objects"
 
 setup:
@@ -47,11 +46,12 @@ $(OUT):
 fly: build | $(OUT)
 	$(BUILD)/glidepath --scenario $(SCENARIO) --out $(OUT)/flight.csv --flightgear
 
-live: build | $(OUT)
-	$(BUILD)/glidepath --scenario $(SCENARIO) --out $(OUT)/flight.csv --live
+viz/.venv:
+	cd viz && uv sync
 
-record: build | $(OUT)
-	$(BUILD)/glidepath --scenario $(SCENARIO) --out $(OUT)/flight.csv --record $(OUT)/$(SCENARIO).mcap
+view: build viz/.venv | $(OUT)
+	$(BUILD)/glidepath --scenario $(SCENARIO) --out $(OUT)/$(SCENARIO).csv
+	viz/.venv/bin/python viz/view.py $(OUT)/$(SCENARIO).csv
 
 FLIGHTGEAR ?= fgfs
 FG_RENDER ?= --prop:/sim/rendering/multi-sample-buffers=true \
